@@ -21,15 +21,20 @@ solver, and flip through every distinct tiling without touching a terminal.
   `Ctrl+Shift+Z` redoes it. Unsaved work is kept in a private recovery file; if
   the application exits forcibly, the next launch asks whether to restore it.
   Restored work stays marked unsaved until it is explicitly saved.
-- **Solver integration** — calls the `puzzler` executable with the current
-  puzzle and passes through the solution limit, node limit, time limit, colour
-  seed, symmetry-deduplication switch and the compact-JSON (`--compress`)
-  option. The UI stays responsive, shows elapsed time, and can cancel a long
-  search (the whole process tree is killed).
+- **Solver integration** — prefers the native `puzzler` shared library when it
+  is present beside the GUI and falls back to the `puzzler` executable otherwise.
+  It passes through the solution limit, node limit, time limit, colour seed,
+  symmetry-deduplication switch and the compact-JSON (`--compress`) option.
+  The UI stays responsive, shows elapsed time, and can cancel a long search.
 - **Solution browser** — every distinct solution is rendered on the solution
   canvas with a colour and number per placement, next to a placement list with
   rotation and flip information. First / previous / next / last navigation with
   Home / End and ← / → keys, plus JSON export of the full solver report.
+- **Play mode** — start from a solved puzzle, drag remaining pieces onto the
+  board, move pieces between the board and tray, rotate or flip the selected
+  piece, and undo or redo moves. Hints show the next hidden target placement at
+  reduced opacity; the status bar tracks elapsed time and hint count. A random
+  connected-partition generator creates a fresh puzzle for the current board.
 - **Desktop conveniences** — open files by drag and drop or from the command
   line, recent files, Ctrl+N/O/S and Ctrl+Shift+S shortcuts, F5 to solve, Esc to
   cancel, an unsaved-changes prompt for window close and platform logout or
@@ -44,16 +49,17 @@ solver, and flip through every distinct tiling without touching a terminal.
 
 - [.NET 8 SDK](https://dotnet.microsoft.com/download) (or the Native AOT
   release archives, which need no .NET runtime installed).
-- The **puzzler** command-line program. Release archives of this GUI already
-  bundle a matching solver; when building from source, either put `puzzler`
-  next to the application or select it in **Settings → Solver**.
+- The **puzzler** solver, either as the native shared library beside the GUI
+  or as the command-line fallback. Release archives already bundle a matching
+  solver; when building from source, put the shared library or `puzzler`
+  (`puzzler.exe` on Windows) next to the application, select it in
+  **Settings → Solver**, or put it on `PATH`.
 
-The GUI looks for the solver in this order:
-
-1. the path saved in Settings,
-2. the `PUZZLER_PATH` environment variable,
-3. `puzzler` (`puzzler.exe` on Windows) next to the application,
-4. `puzzler` on `PATH`.
+The GUI first loads the native shared library beside the application:
+`libpuzzler.so` on Linux, `libpuzzler.dylib` on macOS, and `puzzler.dll` on
+Windows. If that library is unavailable, it falls back to the executable in
+the path saved in Settings, the `PUZZLER_PATH` environment variable, the
+application directory, or `PATH`.
 
 ## Build and run
 
@@ -91,7 +97,8 @@ Tagged builds (`v*`) publish Native AOT self-contained archives for:
 | macOS Intel | `osx-x64` |
 | macOS Apple silicon | `osx-arm64` |
 
-Each archive contains the GUI, the `puzzler` solver for that platform, and the
+Each archive contains the GUI, the native `puzzler` shared library, the
+`puzzler` fallback executable for that platform, and the
 sample puzzles. Native AOT removes the JIT and managed runtime deployment, but
 the Avalonia/SkiaSharp stack still bundles its native rendering, text shaping,
 and Avalonia native libraries, so compressed release archives remain roughly

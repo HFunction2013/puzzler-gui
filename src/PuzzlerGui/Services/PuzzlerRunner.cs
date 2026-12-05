@@ -26,6 +26,11 @@ public sealed class PuzzlerRunner
         SolveParameters parameters,
         CancellationToken cancellationToken)
     {
+        if (PuzzlerNative.IsAvailable)
+        {
+            return await SolveNativeAsync(document, parameters, cancellationToken).ConfigureAwait(false);
+        }
+
         var executable = FindSolver();
         if (executable is null)
         {
@@ -132,6 +137,93 @@ public sealed class PuzzlerRunner
         }
     }
 
+    private static async Task<SolveOutcome> SolveNativeAsync(
+        PuzzleDocument document,
+        SolveParameters parameters,
+        CancellationToken cancellationToken)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        (int Status, string? Json, string? Error) native;
+        try
+        {
+            native = await Task.Run(
+                () => PuzzlerNative.Solve(document, parameters, cancellationToken),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return new SolveOutcome
+            {
+                Status = SolveStatus.Cancelled,
+                Message = L("banner.searchCancelled"),
+                Duration = stopwatch.Elapsed,
+            };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            return new SolveOutcome
+            {
+                Status = SolveStatus.Failed,
+                Message = L("runner.couldNotRun", ex.Message),
+                Duration = stopwatch.Elapsed,
+            };
+        }
+
+        stopwatch.Stop();
+        SolveReport? report = null;
+        var json = native.Json ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(json))
+        {
+            try
+            {
+                report = JsonSerializer.Deserialize(json, AppJsonSerializerContext.Default.SolveReport);
+            }
+            catch (JsonException ex)
+            {
+                return new SolveOutcome
+                {
+                    Status = SolveStatus.Failed,
+                    Message = L("runner.unreadableReport", ex.Message),
+                    Duration = stopwatch.Elapsed,
+                };
+            }
+        }
+
+        return native.Status switch
+        {
+            0 => new SolveOutcome
+            {
+                Status = SolveStatus.Success,
+                Report = report,
+                RawJson = json,
+                Message = native.Error ?? string.Empty,
+                Duration = stopwatch.Elapsed,
+            },
+            2 => new SolveOutcome
+            {
+                Status = SolveStatus.NoSolution,
+                Report = report,
+                RawJson = json,
+                Message = L("solution.emptyNoSolution"),
+                Duration = stopwatch.Elapsed,
+            },
+            1 => new SolveOutcome
+            {
+                Status = SolveStatus.InvalidPuzzle,
+                Report = report,
+                RawJson = json,
+                Message = native.Error is { Length: > 0 } error ? error : L("runner.invalidPuzzle"),
+                Duration = stopwatch.Elapsed,
+            },
+            _ => new SolveOutcome
+            {
+                Status = SolveStatus.Failed,
+                Message = native.Error is { Length: > 0 } error ? error : L("status.solveFailed"),
+                Duration = stopwatch.Elapsed,
+            },
+        };
+    }
+
     internal static List<string> BuildArguments(
         SolveParameters parameters,
         string puzzlePath,
@@ -178,6 +270,17 @@ public sealed class PuzzlerRunner
 
     public async Task<ValidateOutcome> ValidateAsync(PuzzleDocument document, CancellationToken cancellationToken)
     {
+        if (PuzzlerNative.IsAvailable)
+        {
+            var native = await Task.Run(() => PuzzlerNative.Validate(document), cancellationToken)
+                .ConfigureAwait(false);
+            return new ValidateOutcome
+            {
+                IsValid = native.Valid,
+                Output = native.Message ?? string.Empty,
+            };
+        }
+
         var executable = FindSolver();
         if (executable is null)
         {

@@ -52,6 +52,28 @@ public sealed class ShapeModel : ObservableObject
 
     public static ShapeModel SingleCell() => new(1, 1, new[] { true });
 
+    public static ShapeModel FromCells(IReadOnlyList<(int Row, int Column)> cells)
+    {
+        if (cells.Count == 0)
+        {
+            throw new ArgumentException("The shape needs at least one cell.", nameof(cells));
+        }
+
+        var minRow = cells.Min(cell => cell.Row);
+        var maxRow = cells.Max(cell => cell.Row);
+        var minCol = cells.Min(cell => cell.Column);
+        var maxCol = cells.Max(cell => cell.Column);
+        var width = maxCol - minCol + 1;
+        var height = maxRow - minRow + 1;
+        var filled = new bool[width * height];
+        foreach (var cell in cells)
+        {
+            filled[(cell.Row - minRow) * width + (cell.Column - minCol)] = true;
+        }
+
+        return new ShapeModel(width, height, filled);
+    }
+
     /// <summary>Parses a <c>#</c>/<c>.</c> block exactly like the solver does.</summary>
     public static ShapeModel FromText(string text)
     {

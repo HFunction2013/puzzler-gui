@@ -9,7 +9,7 @@ on:
       version:
         description: Version to stamp into the build (without a leading v)
         required: false
-        default: '0.1.13'
+        default: '1.0.0'
 
 permissions:
   contents: write
@@ -59,7 +59,7 @@ jobs:
             VERSION="${GITHUB_REF_NAME#v}"
           else
             VERSION="${{ github.event.inputs.version }}"
-            if [ -z "$VERSION" ]; then VERSION="0.1.13"; fi
+            if [ -z "$VERSION" ]; then VERSION="1.0.0"; fi
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "Building puzzler-gui $VERSION for $RID"
@@ -109,6 +109,9 @@ jobs:
           SOLVER="$(find solver -type f \( -name 'puzzler' -o -name 'puzzler.exe' \) | head -1)"
           test -n "$SOLVER"
           cp "$SOLVER" publish/
+          find solver -type f \( \
+            -name 'libpuzzler.so' -o -name 'libpuzzler.dylib' -o -name 'puzzler.dll' \
+          \) -exec cp {} publish/ \;
           cp README.md LICENSE publish/
           cp src/PuzzlerGui/Assets/puzzler-gui.ico publish/
           cp src/PuzzlerGui/Assets/puzzler-gui.png publish/

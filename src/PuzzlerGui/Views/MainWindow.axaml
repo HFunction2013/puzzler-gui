@@ -430,7 +430,7 @@
         <TabItem Header="{Binding Strings[tab.play]}">
           <DockPanel Margin="0,8,0,0">
             <Border DockPanel.Dock="Top" Padding="0,0,0,8">
-              <WrapPanel Orientation="Horizontal" Spacing="6">
+              <StackPanel Orientation="Horizontal" Spacing="6">
                 <Button Classes="primary" Content="{Binding Strings[play.enter]}" Command="{Binding EnterPlayCommand}" />
                 <Button Content="{Binding Strings[play.exit]}" Command="{Binding ExitPlayCommand}" />
                 <Button Content="{Binding Strings[play.hint]}" Command="{Binding ShowHintCommand}" />
@@ -445,7 +445,7 @@
                            Text="{Binding PlayHintText}" />
                 <TextBlock VerticalAlignment="Center" Margin="12,0,0,0" Classes="hint"
                            Text="{Binding PlayElapsedText}" />
-              </WrapPanel>
+              </StackPanel>
             </Border>
 
             <Border DockPanel.Dock="Right" Width="260" Classes="card" Margin="12,0,0,0">

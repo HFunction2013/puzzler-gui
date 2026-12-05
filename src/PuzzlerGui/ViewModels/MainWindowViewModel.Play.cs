@@ -191,6 +191,35 @@ public partial class MainWindowViewModel
         StatusText = Loc["play.hintShown"];
     }
 
+    public void ApplyHint()
+    {
+        if (_hintTarget is null || !IsPlayMode)
+        {
+            return;
+        }
+
+        var target = _hintTarget;
+        var anchorRow = target.Cells.Min(cell => cell.Row);
+        var anchorCol = target.Cells.Min(cell => cell.Column);
+        var rotation = target.RotationDegrees / 90;
+        var trayItem = _playTray.FirstOrDefault(item => item.PieceTypeId == target.PieceTypeId);
+
+        if (trayItem?.Remaining > 0)
+        {
+            PlaceFromTray(target.PieceTypeId, anchorRow, anchorCol, rotation, target.Flipped);
+        }
+        else
+        {
+            var existing = _playPlacements.FirstOrDefault(item => item.PieceTypeId == target.PieceTypeId);
+            if (existing is not null)
+            {
+                MovePlacement(existing.Id, anchorRow, anchorCol, rotation, target.Flipped);
+            }
+        }
+
+        ClearHint();
+    }
+
     [RelayCommand(CanExecute = nameof(CanUndoPlay))]
     private void UndoPlay()
     {
@@ -417,17 +446,19 @@ public partial class MainWindowViewModel
     public void PreviewTrayPlacement(string pieceTypeId, int row, int col, int rotation, bool flipped)
     {
         var trayItem = _playTray.FirstOrDefault(item => item.PieceTypeId == pieceTypeId);
-        PlayPreviewSurface = trayItem?.Remaining > 0
+        var preview = trayItem?.Remaining > 0
             ? BuildPreview(pieceTypeId, null, row, col, rotation, flipped)
             : null;
+        PlayPreviewSurface = preview is null ? null : BuildBoardSurface(new[] { preview });
     }
 
     public void PreviewBoardPlacement(string placementId, int row, int col, int rotation, bool flipped)
     {
         var existing = FindPlayPlacement(placementId);
-        PlayPreviewSurface = existing is null
+        var preview = existing is null
             ? null
             : BuildPreview(existing.PieceTypeId, existing.Id, row, col, rotation, flipped);
+        PlayPreviewSurface = preview is null ? null : BuildBoardSurface(new[] { preview });
     }
 
     public void ClearPlayPreview() => PlayPreviewSurface = null;

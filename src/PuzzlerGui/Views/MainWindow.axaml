@@ -476,7 +476,7 @@
                                      ShowLabels="True"
                                      MaxCellSize="72" />
               </Border>
-              <Border IsHitTestVisible="False" Opacity="0.5">
+              <Border Opacity="0.5" PointerPressed="OnHintPressed">
                 <controls:GridCanvas Data="{Binding PlayHintSurface}"
                                      IsEditable="False"
                                      ShowLabels="False"

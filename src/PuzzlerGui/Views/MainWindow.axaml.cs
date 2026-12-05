@@ -571,6 +571,12 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void OnHintPressed(object? sender, PointerPressedEventArgs e)
+    {
+        ViewModel.ApplyHint();
+        e.Handled = true;
+    }
+
     private void OnPlayBoardMoved(object? sender, PointerEventArgs e)
     {
         if (sender is not GridCanvas canvas)

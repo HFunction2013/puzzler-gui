@@ -191,6 +191,18 @@ public partial class MainWindowViewModel
         StatusText = Loc["play.hintShown"];
     }
 
+    public bool TryApplyHint(int row, int col)
+    {
+        if (_hintTarget is null ||
+            !_hintTarget.Cells.Any(cell => cell.Row == row && cell.Column == col))
+        {
+            return false;
+        }
+
+        ApplyHint();
+        return true;
+    }
+
     public void ApplyHint()
     {
         if (_hintTarget is null || !IsPlayMode)

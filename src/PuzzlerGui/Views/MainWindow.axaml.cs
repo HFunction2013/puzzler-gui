@@ -15,10 +15,16 @@ namespace PuzzlerGui.Views;
 
 public sealed partial class MainWindow : Window
 {
+    private const string PlayTrayFormat = "puzzler-gui/play-tray";
+    private const string PlayPlacementFormat = "puzzler-gui/play-placement";
+    private const double PlayDragThreshold = 4;
+
     private bool _forceClose;
     private bool _closePromptOpen;
-    private string? _dragPieceTypeId;
-    private string? _dragPlacementId;
+    private string? _pendingTrayId;
+    private string? _pendingPlacementId;
+    private Point _playDragOrigin;
+    private bool _playDragStarted;
 
     public MainWindow()
     {
@@ -44,6 +50,22 @@ public sealed partial class MainWindow : Window
             playBoardCanvas.PointerPressed += OnPlayBoardPressed;
             playBoardCanvas.PointerMoved += OnPlayBoardMoved;
             playBoardCanvas.PointerReleased += OnPlayBoardReleased;
+        }
+
+        var playBoardHost = this.FindControl<Grid>("PlayBoardHost");
+        if (playBoardHost is not null)
+        {
+            DragDrop.SetAllowDrop(playBoardHost, true);
+            playBoardHost.AddHandler(DragDrop.DragOverEvent, OnPlayBoardDragOver);
+            playBoardHost.AddHandler(DragDrop.DropEvent, OnPlayBoardDrop);
+        }
+
+        var playTrayPanel = this.FindControl<Border>("PlayTrayPanel");
+        if (playTrayPanel is not null)
+        {
+            DragDrop.SetAllowDrop(playTrayPanel, true);
+            playTrayPanel.AddHandler(DragDrop.DragOverEvent, OnPlayTrayDragOver);
+            playTrayPanel.AddHandler(DragDrop.DropEvent, OnPlayTrayDrop);
         }
 
         DragDrop.SetAllowDrop(this, true);
@@ -562,51 +584,21 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    // ---------------------------------------------------------------- play drag
+
     private void OnPlayTrayItemPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is Control { DataContext: PlayTrayItem item })
-        {
-            _dragPieceTypeId = item.PieceTypeId;
-            _dragPlacementId = null;
-        }
-    }
-
-    private void OnHintPressed(object? sender, PointerPressedEventArgs e)
-    {
-        ViewModel.ApplyHint();
-        e.Handled = true;
-    }
-
-    private void OnPlayBoardMoved(object? sender, PointerEventArgs e)
-    {
-        if (sender is not GridCanvas canvas)
+        if (sender is not Control { DataContext: PlayTrayItem item })
         {
             return;
         }
 
-        var cell = canvas.HitTestCell(e.GetPosition(canvas));
-        if (cell is null)
-        {
-            ViewModel.ClearPlayPreview();
-            return;
-        }
-
-        if (_dragPieceTypeId is not null)
-        {
-            ViewModel.PreviewTrayPlacement(_dragPieceTypeId, cell.Value.Row, cell.Value.Column, 0, false);
-        }
-        else if (_dragPlacementId is not null)
-        {
-            var dragged = ViewModel.FindPlayPlacement(_dragPlacementId);
-            var rotation = dragged?.RotationDegrees / 90 ?? 0;
-            var flipped = dragged?.Flipped ?? false;
-            ViewModel.PreviewBoardPlacement(_dragPlacementId, cell.Value.Row, cell.Value.Column, rotation, flipped);
-        }
-        else
-        {
-            ViewModel.ClearPlayPreview();
-        }
+        BeginPlayDrag(e, item.PieceTypeId, null);
     }
+
+    private void OnPlayTrayItemMoved(object? sender, PointerEventArgs e) => TryStartPlayDrag(e);
+
+    private void OnPlayTrayItemReleased(object? sender, PointerReleasedEventArgs e) => ResetPlayDrag();
 
     private void OnPlayBoardPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -615,70 +607,228 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        ViewModel.ClearPlayPreview();
         var cell = canvas.HitTestCell(e.GetPosition(canvas));
         if (cell is null)
         {
+            return;
+        }
+
+        if (ViewModel.TryApplyHint(cell.Value.Row, cell.Value.Column))
+        {
+            e.Handled = true;
             return;
         }
 
         var placement = ViewModel.PlacementAt(cell.Value.Row, cell.Value.Column);
-        if (placement is not null)
+        if (placement is null)
         {
-            ViewModel.SelectedPlayPlacement = placement;
-            _dragPlacementId = placement.Id;
+            return;
         }
 
-        if (e.Properties.IsRightButtonPressed && placement is not null &&
-            ViewModel.RotateSelectedPlayCommand.CanExecute(null))
+        ViewModel.SelectedPlayPlacement = placement;
+
+        if (e.Properties.IsRightButtonPressed)
         {
-            ViewModel.RotateSelectedPlayCommand.Execute(null);
+            if (ViewModel.RotateSelectedPlayCommand.CanExecute(null))
+            {
+                ViewModel.RotateSelectedPlayCommand.Execute(null);
+            }
+
             e.Handled = true;
+            return;
         }
+
+        BeginPlayDrag(e, null, placement.Id);
     }
+
+    private void OnPlayBoardMoved(object? sender, PointerEventArgs e) => TryStartPlayDrag(e);
 
     private void OnPlayBoardReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (sender is not GridCanvas canvas)
+        // A press and release without movement is a click, which returns the piece to the tray.
+        var clicked = _pendingPlacementId;
+        var dragged = _playDragStarted;
+        ResetPlayDrag();
+
+        if (!dragged && clicked is not null)
+        {
+            ViewModel.ReturnToTray(clicked);
+        }
+    }
+
+    private void BeginPlayDrag(PointerEventArgs e, string? trayId, string? placementId)
+    {
+        _pendingTrayId = trayId;
+        _pendingPlacementId = placementId;
+        _playDragOrigin = e.GetPosition(this);
+        _playDragStarted = false;
+    }
+
+    private async void TryStartPlayDrag(PointerEventArgs e)
+    {
+        if (_playDragStarted || (_pendingTrayId is null && _pendingPlacementId is null))
         {
             return;
         }
 
+        var position = e.GetPosition(this);
+        if (Math.Abs(position.X - _playDragOrigin.X) < PlayDragThreshold &&
+            Math.Abs(position.Y - _playDragOrigin.Y) < PlayDragThreshold)
+        {
+            return;
+        }
+
+        var trayId = _pendingTrayId;
+        var placementId = _pendingPlacementId;
+        _playDragStarted = true;
+
+        var data = CreatePlayDragData(
+            trayId is not null ? PlayTrayFormat : PlayPlacementFormat,
+            trayId ?? placementId!);
+        var effects = trayId is not null ? DragDropEffects.Copy : DragDropEffects.Move;
+        try
+        {
+            await DragDrop.DoDragDrop(e, data, effects);
+        }
+        finally
+        {
+            ResetPlayDrag();
+        }
+    }
+
+    private static DataObject CreatePlayDragData(string format, string value)
+    {
+#pragma warning disable CS0618 // The DataTransfer API is not available on all target frameworks yet.
+        var data = new DataObject();
+        data.Set(format, value);
+        return data;
+#pragma warning restore CS0618
+    }
+
+    private void ResetPlayDrag()
+    {
+        _pendingTrayId = null;
+        _pendingPlacementId = null;
+        _playDragStarted = false;
+        ViewModel.ClearPlayPreview();
+    }
+
+    private string? ReadPlayTrayId(DragEventArgs e)
+    {
+#pragma warning disable CS0618
+        return e.Data.Contains(PlayTrayFormat) ? e.Data.Get(PlayTrayFormat) as string : null;
+#pragma warning restore CS0618
+    }
+
+    private string? ReadPlayPlacementId(DragEventArgs e)
+    {
+#pragma warning disable CS0618
+        return e.Data.Contains(PlayPlacementFormat) ? e.Data.Get(PlayPlacementFormat) as string : null;
+#pragma warning restore CS0618
+    }
+
+    private void OnPlayBoardDragOver(object? sender, DragEventArgs e)
+    {
+        e.DragEffects = UpdatePlayPreview(e);
+        e.Handled = true;
+    }
+
+    private DragDropEffects UpdatePlayPreview(DragEventArgs e)
+    {
+        var canvas = this.FindControl<GridCanvas>("PlayBoardCanvas");
+        if (canvas is null || !ViewModel.IsPlayMode)
+        {
+            ViewModel.ClearPlayPreview();
+            return DragDropEffects.None;
+        }
+
+        var trayId = ReadPlayTrayId(e);
+        var placementId = ReadPlayPlacementId(e);
         var cell = canvas.HitTestCell(e.GetPosition(canvas));
         if (cell is null)
         {
-            ClearPlayDrag();
-            return;
+            ViewModel.ClearPlayPreview();
+            return DragDropEffects.None;
         }
 
-        if (_dragPlacementId is not null)
+        if (trayId is not null)
         {
-            var existing = ViewModel.PlacementAt(cell.Value.Row, cell.Value.Column);
-            if (existing?.Id == _dragPlacementId)
-            {
-                ViewModel.ReturnToTray(_dragPlacementId);
-            }
-            else
-            {
-                var dragged = ViewModel.FindPlayPlacement(_dragPlacementId);
-                var rotation = dragged?.RotationDegrees / 90 ?? 0;
-                var flipped = dragged?.Flipped ?? false;
-                ViewModel.MovePlacement(_dragPlacementId, cell.Value.Row, cell.Value.Column, rotation, flipped);
-            }
-        }
-        else if (_dragPieceTypeId is not null)
-        {
-            ViewModel.PlaceFromTray(_dragPieceTypeId, cell.Value.Row, cell.Value.Column, 0, false);
+            ViewModel.PreviewTrayPlacement(trayId, cell.Value.Row, cell.Value.Column, 0, false);
+            return ViewModel.PlayPreviewSurface is null ? DragDropEffects.None : DragDropEffects.Copy;
         }
 
-        ClearPlayDrag();
+        if (placementId is not null)
+        {
+            var dragged = ViewModel.FindPlayPlacement(placementId);
+            if (dragged is null)
+            {
+                ViewModel.ClearPlayPreview();
+                return DragDropEffects.None;
+            }
+
+            ViewModel.PreviewBoardPlacement(
+                placementId,
+                cell.Value.Row,
+                cell.Value.Column,
+                dragged.RotationDegrees / 90,
+                dragged.Flipped);
+            return ViewModel.PlayPreviewSurface is null ? DragDropEffects.None : DragDropEffects.Move;
+        }
+
+        ViewModel.ClearPlayPreview();
+        return DragDropEffects.None;
     }
 
-    private void ClearPlayDrag()
+    private void OnPlayBoardDrop(object? sender, DragEventArgs e)
     {
-        _dragPieceTypeId = null;
-        _dragPlacementId = null;
+        var canvas = this.FindControl<GridCanvas>("PlayBoardCanvas");
+        var cell = canvas is null ? null : canvas.HitTestCell(e.GetPosition(canvas));
+        var trayId = ReadPlayTrayId(e);
+        var placementId = ReadPlayPlacementId(e);
+        var effects = DragDropEffects.None;
+
+        if (cell is not null && trayId is not null)
+        {
+            var placed = ViewModel.PlaceFromTray(trayId, cell.Value.Row, cell.Value.Column, 0, false);
+            effects = placed is null ? DragDropEffects.None : DragDropEffects.Copy;
+        }
+        else if (cell is not null && placementId is not null)
+        {
+            var dragged = ViewModel.FindPlayPlacement(placementId);
+            var moved = dragged is null
+                ? null
+                : ViewModel.MovePlacement(
+                    placementId,
+                    cell.Value.Row,
+                    cell.Value.Column,
+                    dragged.RotationDegrees / 90,
+                    dragged.Flipped);
+            effects = moved is null ? DragDropEffects.None : DragDropEffects.Move;
+        }
+
+        ResetPlayDrag();
+        e.DragEffects = effects;
+        e.Handled = true;
+    }
+
+    private void OnPlayTrayDragOver(object? sender, DragEventArgs e)
+    {
         ViewModel.ClearPlayPreview();
+        e.DragEffects = ReadPlayPlacementId(e) is null ? DragDropEffects.None : DragDropEffects.Move;
+        e.Handled = true;
+    }
+
+    private void OnPlayTrayDrop(object? sender, DragEventArgs e)
+    {
+        var placementId = ReadPlayPlacementId(e);
+        if (placementId is not null)
+        {
+            ViewModel.ReturnToTray(placementId);
+            e.DragEffects = DragDropEffects.Move;
+        }
+
+        ResetPlayDrag();
+        e.Handled = true;
     }
 
     // ------------------------------------------------------------ drag & drop

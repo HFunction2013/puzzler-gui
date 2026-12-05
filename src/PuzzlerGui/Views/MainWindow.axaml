@@ -448,13 +448,15 @@
               </StackPanel>
             </Border>
 
-            <Border DockPanel.Dock="Right" Width="260" Classes="card" Margin="12,0,0,0">
+            <Border x:Name="PlayTrayPanel" DockPanel.Dock="Right" Width="260" Classes="card" Margin="12,0,0,0">
               <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <ItemsControl ItemsSource="{Binding PlayTray}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="models:PlayTrayItem">
                       <Border Padding="8" Margin="0,4" Classes="card"
-                              PointerPressed="OnPlayTrayItemPressed">
+                              PointerPressed="OnPlayTrayItemPressed"
+                              PointerMoved="OnPlayTrayItemMoved"
+                              PointerReleased="OnPlayTrayItemReleased">
                         <StackPanel Spacing="4">
                           <TextBlock Text="{Binding PieceName}" FontWeight="SemiBold" />
                           <controls:GridCanvas Data="{Binding Surface}" IsEditable="False"
@@ -468,7 +470,7 @@
               </ScrollViewer>
             </Border>
 
-            <Grid>
+            <Grid x:Name="PlayBoardHost">
               <Border Classes="canvasHost">
                 <controls:GridCanvas x:Name="PlayBoardCanvas"
                                      Data="{Binding PlayBoardSurface}"
@@ -476,7 +478,7 @@
                                      ShowLabels="True"
                                      MaxCellSize="72" />
               </Border>
-              <Border Opacity="0.5" PointerPressed="OnHintPressed">
+              <Border IsHitTestVisible="False" Opacity="0.5">
                 <controls:GridCanvas Data="{Binding PlayHintSurface}"
                                      IsEditable="False"
                                      ShowLabels="False"

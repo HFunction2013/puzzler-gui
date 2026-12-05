@@ -328,7 +328,8 @@ public sealed class PuzzlerRunner
         return arguments;
     }
 
-    public async Task<ValidateOutcome> ValidateAsync(PuzzleDocument document, CancellationToken cancellationToken)    {
+    public async Task<ValidateOutcome> ValidateAsync(PuzzleDocument document, CancellationToken cancellationToken)
+    {
         if (PuzzlerNative.IsAvailable)
         {
             var native = await Task.Run(() => PuzzlerNative.Validate(document), cancellationToken)

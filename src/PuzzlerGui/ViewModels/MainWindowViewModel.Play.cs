@@ -287,7 +287,10 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private void GenerateRandomPuzzle()
     {
-        var requestedCount = Math.Clamp(_document.PieceTypes, 1, _document.Board.PlayableCells);
+        var requestedCount = Math.Clamp(
+            _document.Pieces.Sum(piece => piece.Count),
+            1,
+            _document.Board.PlayableCells);
         if (requestedCount <= 0)
         {
             return;

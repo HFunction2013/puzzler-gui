@@ -527,7 +527,11 @@ public sealed partial class MainWindow : Window
 
     private void OnPlayBoardPressed(object? sender, PointerPressedEventArgs e)
     {
-        var canvas = (GridCanvas)sender;
+        if (sender is not GridCanvas canvas)
+        {
+            return;
+        }
+
         var cell = canvas.HitTestCell(e.GetPosition(canvas));
         if (cell is null)
         {
@@ -551,7 +555,11 @@ public sealed partial class MainWindow : Window
 
     private void OnPlayBoardReleased(object? sender, PointerReleasedEventArgs e)
     {
-        var canvas = (GridCanvas)sender;
+        if (sender is not GridCanvas canvas)
+        {
+            return;
+        }
+
         var cell = canvas.HitTestCell(e.GetPosition(canvas));
         if (cell is null)
         {

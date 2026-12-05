@@ -20,6 +20,7 @@ public partial class MainWindowViewModel
     private PlayPlacement? _selectedPlayPlacement;
     private GridData? _playBoardSurface;
     private GridData? _playHintSurface;
+    private GridData? _playPreviewSurface;
     private PlayPlacement? _hintTarget;
 
     public ObservableCollection<PlayTrayItem> PlayTray => _playTray;
@@ -70,6 +71,12 @@ public partial class MainWindowViewModel
     {
         get => _playHintSurface;
         private set => SetProperty(ref _playHintSurface, value);
+    }
+
+    public GridData? PlayPreviewSurface
+    {
+        get => _playPreviewSurface;
+        private set => SetProperty(ref _playPreviewSurface, value);
     }
 
     public string PlayElapsedText => string.Format(Loc["stat.elapsedSeconds"], (_playTimer.IsEnabled ? DateTimeOffset.Now - _playStarted : TimeSpan.Zero).TotalSeconds);
@@ -407,6 +414,48 @@ public partial class MainWindowViewModel
     public PlayPlacement? FindPlayPlacement(string placementId) =>
         _playPlacements.FirstOrDefault(placement => placement.Id == placementId);
 
+    public void PreviewTrayPlacement(string pieceTypeId, int row, int col, int rotation, bool flipped)
+    {
+        var trayItem = _playTray.FirstOrDefault(item => item.PieceTypeId == pieceTypeId);
+        PlayPreviewSurface = trayItem?.Remaining > 0
+            ? BuildPreview(pieceTypeId, null, row, col, rotation, flipped)
+            : null;
+    }
+
+    public void PreviewBoardPlacement(string placementId, int row, int col, int rotation, bool flipped)
+    {
+        var existing = FindPlayPlacement(placementId);
+        PlayPreviewSurface = existing is null
+            ? null
+            : BuildPreview(existing.PieceTypeId, existing.Id, row, col, rotation, flipped);
+    }
+
+    public void ClearPlayPreview() => PlayPreviewSurface = null;
+
+    private PlayPlacement? BuildPreview(string pieceTypeId, string? existingId, int row, int col, int rotation, bool flipped)
+    {
+        var source = FindPiece(pieceTypeId);
+        if (source is null)
+        {
+            return null;
+        }
+
+        var cells = BuildOrientedCells(source.Shape, row, col, rotation, flipped);
+        if (!CellsValid(cells) || Overlaps(cells, existingId))
+        {
+            return null;
+        }
+
+        return new PlayPlacement(
+            Guid.NewGuid().ToString("N"),
+            pieceTypeId,
+            source.Id,
+            source.ColorIndex,
+            rotation * 90,
+            flipped,
+            cells);
+    }
+
     public void ReturnToTray(string placementId)
     {
         if (!IsPlayMode)
@@ -439,6 +488,7 @@ public partial class MainWindowViewModel
         _playUndo.Clear();
         _playRedo.Clear();
         PlayHintSurface = null;
+        PlayPreviewSurface = null;
         _hintTarget = null;
         SelectedPlayPlacement = null;
         _playHintCount = 0;
@@ -459,6 +509,7 @@ public partial class MainWindowViewModel
         _playUndo.Clear();
         _playRedo.Clear();
         PlayHintSurface = null;
+        PlayPreviewSurface = null;
         _hintTarget = null;
         SelectedPlayPlacement = null;
     }
@@ -476,6 +527,7 @@ public partial class MainWindowViewModel
             ClearHint();
         }
 
+        ClearPlayPreview();
         RefreshPlaySurfaces();
         OnPropertyChanged(nameof(PlayRemainingText));
         OnPropertyChanged(nameof(CanUndoPlay));

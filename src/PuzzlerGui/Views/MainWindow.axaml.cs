@@ -42,6 +42,7 @@ public sealed partial class MainWindow : Window
         if (playBoardCanvas is not null)
         {
             playBoardCanvas.PointerPressed += OnPlayBoardPressed;
+            playBoardCanvas.PointerMoved += OnPlayBoardMoved;
             playBoardCanvas.PointerReleased += OnPlayBoardReleased;
         }
 
@@ -570,6 +571,37 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void OnPlayBoardMoved(object? sender, PointerEventArgs e)
+    {
+        if (sender is not GridCanvas canvas)
+        {
+            return;
+        }
+
+        var cell = canvas.HitTestCell(e.GetPosition(canvas));
+        if (cell is null)
+        {
+            ViewModel.ClearPlayPreview();
+            return;
+        }
+
+        if (_dragPieceTypeId is not null)
+        {
+            ViewModel.PreviewTrayPlacement(_dragPieceTypeId, cell.Value.Row, cell.Value.Column, 0, false);
+        }
+        else if (_dragPlacementId is not null)
+        {
+            var dragged = ViewModel.FindPlayPlacement(_dragPlacementId);
+            var rotation = dragged?.RotationDegrees / 90 ?? 0;
+            var flipped = dragged?.Flipped ?? false;
+            ViewModel.PreviewBoardPlacement(_dragPlacementId, cell.Value.Row, cell.Value.Column, rotation, flipped);
+        }
+        else
+        {
+            ViewModel.ClearPlayPreview();
+        }
+    }
+
     private void OnPlayBoardPressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is not GridCanvas canvas)
@@ -577,6 +609,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        ViewModel.ClearPlayPreview();
         var cell = canvas.HitTestCell(e.GetPosition(canvas));
         if (cell is null)
         {
@@ -639,6 +672,7 @@ public sealed partial class MainWindow : Window
     {
         _dragPieceTypeId = null;
         _dragPlacementId = null;
+        ViewModel.ClearPlayPreview();
     }
 
     // ------------------------------------------------------------ drag & drop

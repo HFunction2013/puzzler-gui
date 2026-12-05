@@ -482,6 +482,12 @@
                                      ShowLabels="False"
                                      MaxCellSize="72" />
               </Border>
+              <Border IsHitTestVisible="False" Opacity="0.8">
+                <controls:GridCanvas Data="{Binding PlayPreviewSurface}"
+                                     IsEditable="False"
+                                     ShowLabels="False"
+                                     MaxCellSize="72" />
+              </Border>
             </Grid>
           </DockPanel>
         </TabItem>

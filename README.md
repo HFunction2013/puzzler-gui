@@ -32,9 +32,11 @@ solver, and flip through every distinct tiling without touching a terminal.
   Home / End and ← / → keys, plus JSON export of the full solver report.
 - **Play mode** — start from a solved puzzle, drag remaining pieces onto the
   board, move pieces between the board and tray, rotate or flip the selected
-  piece, and undo or redo moves. Hints show the next hidden target placement at
-  reduced opacity; the status bar tracks elapsed time and hint count. A random
-  connected-partition generator creates a fresh puzzle for the current board.
+  piece, and undo or redo moves. A hint first tries to clear the smallest set
+  of wrongly placed pieces; if nothing needs removal it shows the next hidden
+  target placement at reduced opacity. The status bar tracks elapsed time and
+  hint count. A random connected-partition generator creates a fresh puzzle
+  for the current board.
 - **Desktop conveniences** — open files by drag and drop or from the command
   line, recent files, Ctrl+N/O/S and Ctrl+Shift+S shortcuts, F5 to solve, Esc to
   cancel, an unsaved-changes prompt for window close and platform logout or

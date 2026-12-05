@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
 using PuzzlerGui.Models;
@@ -168,13 +169,37 @@ public partial class MainWindowViewModel
     }
 
     [RelayCommand(CanExecute = nameof(IsPlayMode))]
-    private void ShowHint()
+    private async Task ShowHint()
     {
         if (_targetPlacements.Count == 0)
         {
             return;
         }
 
+        // Prefer the removal strategy: find the smallest set of wrong pieces to
+        // send back to the tray so the kept pieces can still be completed.
+        if (_playPlacements.Count > 0 && PuzzlerNative.IsLockedAvailable)
+        {
+            var plan = await FindMinimalRemovalAsync(CancellationToken.None).ConfigureAwait(true);
+            switch (plan.Kind)
+            {
+                case RemovalKind.Found:
+                    ApplyRemoval(plan.RemoveIds);
+                    return;
+                case RemovalKind.TimedOut:
+                    StatusText = Loc["play.hintTooComplex"];
+                    return;
+                default:
+                    // Nothing needs removal; fall through to the ghost placement.
+                    break;
+            }
+        }
+
+        ShowGhostHint();
+    }
+
+    private void ShowGhostHint()
+    {
         var missing = _targetPlacements.FirstOrDefault(target =>
             !_playPlacements.Any(placed =>
                 placed.PieceTypeId == target.PieceTypeId && placed.Matches(target.Cells)));
@@ -189,6 +214,108 @@ public partial class MainWindowViewModel
         _playHintCount++;
         OnPropertyChanged(nameof(PlayHintText));
         StatusText = Loc["play.hintShown"];
+    }
+
+    private async Task<RemovalPlan> FindMinimalRemovalAsync(CancellationToken cancellationToken)
+    {
+        var placements = _playPlacements.ToList();
+        var stopwatch = Stopwatch.StartNew();
+        var budget = TimeSpan.FromSeconds(1.0);
+
+        // Keeping every current piece must already be feasible: nothing to remove.
+        if (await CheckFeasibleAsync(placements, cancellationToken).ConfigureAwait(true))
+        {
+            return RemovalPlan.NotNeeded;
+        }
+
+        for (var removalCount = 1; removalCount <= placements.Count; removalCount++)
+        {
+            foreach (var removed in Combinations(placements.Count, removalCount))
+            {
+                if (stopwatch.Elapsed > budget)
+                {
+                    return RemovalPlan.TimedOut;
+                }
+
+                var kept = placements
+                    .Where((_, index) => !removed.Contains(index))
+                    .ToList();
+                if (await CheckFeasibleAsync(kept, cancellationToken).ConfigureAwait(true))
+                {
+                    var removeIds = removed.Select(index => placements[index].Id).ToList();
+                    return RemovalPlan.Found(removeIds);
+                }
+            }
+        }
+
+        return RemovalPlan.TimedOut;
+    }
+
+    private async Task<bool> CheckFeasibleAsync(
+        IReadOnlyList<PlayPlacement> kept,
+        CancellationToken cancellationToken)
+    {
+        var outcome = await _runner
+            .CheckFeasibilityAsync(_document, kept, cancellationToken)
+            .ConfigureAwait(true);
+        return outcome == PuzzlerRunner.Feasibility.Solvable;
+    }
+
+    private void ApplyRemoval(IReadOnlyList<string> removeIds)
+    {
+        PushPlaySnapshot();
+        foreach (var id in removeIds)
+        {
+            var existing = _playPlacements.FirstOrDefault(placement => placement.Id == id);
+            if (existing is null)
+            {
+                continue;
+            }
+
+            _playPlacements.Remove(existing);
+            var trayItem = _playTray.FirstOrDefault(item => item.PieceTypeId == existing.PieceTypeId);
+            if (trayItem is not null)
+            {
+                trayItem.Remaining++;
+            }
+        }
+
+        SelectedPlayPlacement = null;
+        _playHintCount++;
+        OnPropertyChanged(nameof(PlayHintText));
+        StatusText = string.Format(Loc["play.hintRemoved"], removeIds.Count);
+        AfterPlayMutation();
+    }
+
+    /// <summary>All index combinations of size <paramref name="k"/> from 0..n-1.</summary>
+    internal static IEnumerable<int[]> Combinations(int n, int k)
+    {
+        if (k < 0 || k > n)
+        {
+            yield break;
+        }
+
+        var current = Enumerable.Range(0, k).ToArray();
+        while (true)
+        {
+            yield return current.ToArray();
+            var i = k - 1;
+            while (i >= 0 && current[i] == n - k + i)
+            {
+                i--;
+            }
+
+            if (i < 0)
+            {
+                yield break;
+            }
+
+            current[i]++;
+            for (var j = i + 1; j < k; j++)
+            {
+                current[j] = current[j - 1] + 1;
+            }
+        }
     }
 
     public bool TryApplyHint(int row, int col)

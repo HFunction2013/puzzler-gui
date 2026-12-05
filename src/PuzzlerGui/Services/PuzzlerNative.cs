@@ -12,6 +12,7 @@ internal static class PuzzlerNative
     private static readonly object Sync = new();
     private static nint _library;
     private static SolveDelegate? _solve;
+    private static SolveLockedDelegate? _solveLocked;
     private static ValidateDelegate? _validate;
     private static FreeStringDelegate? _freeString;
 
@@ -33,12 +34,25 @@ internal static class PuzzlerNative
         int compressJson);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate FfiResult SolveLockedDelegate(
+        nint yaml,
+        nint lockedJson,
+        ulong maxSolutions,
+        ulong nodeLimit,
+        double timeLimitSeconds,
+        int dedupe,
+        int compressJson);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate FfiResult ValidateDelegate(nint yaml);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void FreeStringDelegate(nint ptr);
 
     public static bool IsAvailable => TryLoad();
+
+    /// True when the loaded native library exports the locked-placement solver.
+    public static bool IsLockedAvailable => TryLoad() && _solveLocked is not null;
 
     public static (int Status, string? Json, string? Error) Solve(
         PuzzleDocument document,
@@ -63,6 +77,56 @@ internal static class PuzzlerNative
         finally
         {
             Marshal.FreeHGlobal(yaml);
+        }
+    }
+
+    public static (int Status, string? Json, string? Error) SolveLocked(
+        PuzzleDocument document,
+        string lockedJson,
+        SolveParameters parameters,
+        CancellationToken cancellationToken)
+    {
+        EnsureLoaded();
+        if (_solveLocked is null)
+        {
+            throw new InvalidOperationException("The locked-placement solver export was not found.");
+        }
+
+        var yaml = MarshalYaml(PuzzleYaml.Save(document));
+        var locked = MarshalYaml(lockedJson);
+        try
+        {
+            FfiResult result;
+            cancellationToken.ThrowIfCancellationRequested();
+            result = _solveLocked.Invoke(
+                yaml,
+                locked,
+                (ulong)(parameters.MaxSolutions ?? 0),
+                (ulong)(parameters.NodeLimit ?? 0),
+                parameters.TimeLimitSeconds ?? 0,
+                parameters.Dedupe ? 1 : 0,
+                parameters.CompressJson ? 1 : 0);
+
+            var json = ReadString(result.Json);
+            var error = ReadString(result.Error);
+            return (result.Status, json, error);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(yaml);
+            Marshal.FreeHGlobal(locked);
+        }
+    }
+
+    private static T? TryGetExport<T>(nint library, string name) where T : Delegate
+    {
+        try
+        {
+            return Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(library, name));
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return null;
         }
     }
 
@@ -97,6 +161,7 @@ internal static class PuzzlerNative
 
             _solve = Marshal.GetDelegateForFunctionPointer<SolveDelegate>(
                 NativeLibrary.GetExport(_library, "puzzler_solve"));
+            _solveLocked = TryGetExport<SolveLockedDelegate>(_library, "puzzler_solve_locked");
             _validate = Marshal.GetDelegateForFunctionPointer<ValidateDelegate>(
                 NativeLibrary.GetExport(_library, "puzzler_validate"));
             _freeString = Marshal.GetDelegateForFunctionPointer<FreeStringDelegate>(

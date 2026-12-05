@@ -224,6 +224,66 @@ public sealed class PuzzlerRunner
         };
     }
 
+    /// Whether the board can still be completed while the locked pieces stay fixed.
+    public enum Feasibility
+    {
+        Solvable,
+        NotSolvable,
+        Unavailable,
+    }
+
+    public async Task<Feasibility> CheckFeasibilityAsync(
+        PuzzleDocument document,
+        IReadOnlyList<PlayPlacement> locked,
+        CancellationToken cancellationToken)
+    {
+        if (!PuzzlerNative.IsAvailable || !PuzzlerNative.IsLockedAvailable)
+        {
+            return Feasibility.Unavailable;
+        }
+
+        var parameters = new SolveParameters
+        {
+            MaxSolutions = 1,
+            NodeLimit = 20000,
+            TimeLimitSeconds = 0.15,
+            Dedupe = true,
+            CompressJson = true,
+        };
+
+        var lockedJson = BuildLockedJson(locked);
+        try
+        {
+            var native = await Task.Run(
+                () => PuzzlerNative.SolveLocked(document, lockedJson, parameters, cancellationToken),
+                cancellationToken).ConfigureAwait(false);
+            return native.Status switch
+            {
+                0 => Feasibility.Solvable,
+                2 => Feasibility.NotSolvable,
+                _ => Feasibility.Unavailable,
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            return Feasibility.Unavailable;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return Feasibility.Unavailable;
+        }
+    }
+
+    private static string BuildLockedJson(IReadOnlyList<PlayPlacement> locked)
+    {
+        var dto = locked
+            .Select(placement => new LockedPlacementDto(
+                placement.PieceTypeId,
+                placement.Cells.Select(cell => new[] { cell.Column, cell.Row }).ToArray()))
+            .ToList();
+        return JsonSerializer.Serialize(dto, AppJsonSerializerContext.Default.ListLockedPlacementDto);
+    }
+
     internal static List<string> BuildArguments(
         SolveParameters parameters,
         string puzzlePath,

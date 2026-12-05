@@ -169,6 +169,8 @@ public sealed partial class LocalizationService : ObservableObject
         ["play.remaining"] = "Remaining: {0}",
         ["play.won"] = "Puzzle completed!",
         ["play.randomGenerated"] = "Random puzzle generated",
+        ["play.hintRemoved"] = "Removed {0} wrong piece(s)",
+        ["play.hintTooComplex"] = "Hint search too complex; no suggestion",
 
         ["sample.dominoes2x3"] = "Dominoes 2×3",
         ["sample.fourDominoes"] = "Four dominoes",
@@ -408,6 +410,8 @@ public sealed partial class LocalizationService : ObservableObject
         ["play.remaining"] = "剩余：{0}",
         ["play.won"] = "拼图完成！",
         ["play.randomGenerated"] = "已生成随机拼图",
+        ["play.hintRemoved"] = "已移除 {0} 个错误拼块",
+        ["play.hintTooComplex"] = "提示搜索过于复杂，无法给出建议",
 
         ["sample.dominoes2x3"] = "多米诺 2×3",
         ["sample.fourDominoes"] = "四块多米诺",
@@ -647,6 +651,8 @@ public sealed partial class LocalizationService : ObservableObject
         ["play.remaining"] = "剩餘：{0}",
         ["play.won"] = "拼圖完成！",
         ["play.randomGenerated"] = "已產生隨機拼圖",
+        ["play.hintRemoved"] = "已移除 {0} 個錯誤拼塊",
+        ["play.hintTooComplex"] = "提示搜尋過於複雜，無法給出建議",
 
         ["sample.dominoes2x3"] = "多米諾 2×3",
         ["sample.fourDominoes"] = "四塊多米諾",
@@ -886,6 +892,8 @@ public sealed partial class LocalizationService : ObservableObject
         ["play.remaining"] = "残り: {0}",
         ["play.won"] = "完成しました！",
         ["play.randomGenerated"] = "ランダム問題を生成しました",
+        ["play.hintRemoved"] = "間違ったピースを {0} 個取り除きました",
+        ["play.hintTooComplex"] = "ヒントの探索が複雑すぎます",
 
         ["sample.dominoes2x3"] = "ドミノ 2×3",
         ["sample.fourDominoes"] = "4 枚のドミノ",

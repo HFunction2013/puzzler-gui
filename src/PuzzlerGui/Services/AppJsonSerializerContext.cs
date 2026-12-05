@@ -11,6 +11,7 @@ namespace PuzzlerGui.Services;
 [JsonSerializable(typeof(AppSettings))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(SolveReport))]
+[JsonSerializable(typeof(List<LockedPlacementDto>))]
 internal partial class AppJsonSerializerContext : JsonSerializerContext
 {
 }

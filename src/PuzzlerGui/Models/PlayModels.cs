@@ -118,3 +118,22 @@ public sealed partial class PlayTrayItem : ObservableObject
 internal sealed record PlaySnapshot(
     List<PlayPlacement> Placements,
     Dictionary<string, int> RemainingByPiece);
+
+/// <summary>DTO for one locked placement sent to the native solver.</summary>
+internal sealed record LockedPlacementDto(string Piece, int[][] Cells);
+
+internal enum RemovalKind
+{
+    NotNeeded,
+    TimedOut,
+    Found,
+}
+
+internal sealed record RemovalPlan(RemovalKind Kind, IReadOnlyList<string> RemoveIds)
+{
+    public static RemovalPlan NotNeeded => new(RemovalKind.NotNeeded, Array.Empty<string>());
+
+    public static RemovalPlan TimedOut => new(RemovalKind.TimedOut, Array.Empty<string>());
+
+    public static RemovalPlan Found(IReadOnlyList<string> ids) => new(RemovalKind.Found, ids);
+}

@@ -1,3 +1,4 @@
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -417,6 +418,50 @@ public sealed partial class MainWindow : Window
         }
 
         await OpenPathAsync(path, confirmDiscard: true);
+    }
+
+    private async void OnRandomPuzzleClick(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel.Document.Board.PlayableCells <= 0)
+        {
+            await ShowError(Loc["dialog.error"], Loc["validation.boardEmpty"]);
+            return;
+        }
+
+        if (ViewModel.Document.Pieces.Count > 0)
+        {
+            var confirm = await new MessageDialog(
+                Loc["random.overwriteTitle"],
+                Loc["random.overwriteMessage"],
+                Loc["dialog.overwrite"],
+                Loc["dialog.cancel"],
+                null,
+                "Replace",
+                "Cancel").ShowAsync(this);
+            if (confirm != "Replace")
+            {
+                return;
+            }
+        }
+
+        var maxCount = ViewModel.Document.Board.PlayableCells;
+        var defaultValue = Math.Clamp(
+            ViewModel.Document.Pieces.Sum(piece => piece.Count),
+            1,
+            maxCount);
+        var count = await new PromptDialog(
+            Loc["random.promptTitle"],
+            Loc["random.promptMessage"],
+            Loc["random.countLabel"],
+            1,
+            maxCount,
+            defaultValue).ShowDialog(this);
+        if (count is not int value)
+        {
+            return;
+        }
+
+        ViewModel.GenerateRandomPuzzle(value);
     }
 
     private void OnExitClick(object? sender, RoutedEventArgs e) => Close();

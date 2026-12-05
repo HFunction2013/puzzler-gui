@@ -34,6 +34,7 @@
           <MenuItem Header="{Binding Strings[sample.pentominoes6x10]}" Tag="pentomino_6x10.pzle" Click="OnSampleClick" />
         </MenuItem>
         <Separator />
+        <MenuItem Header="{Binding Strings[file.randomPuzzle]}" Click="OnRandomPuzzleClick" />
         <MenuItem Header="{Binding Strings[menu.exit]}" Click="OnExitClick" />
       </MenuItem>
 
@@ -59,7 +60,6 @@
         <Separator />
         <MenuItem Header="{Binding Strings[play.rotate]}" Command="{Binding RotateSelectedPlayCommand}" />
         <MenuItem Header="{Binding Strings[play.flip]}" Command="{Binding FlipSelectedPlayCommand}" />
-        <MenuItem Header="{Binding Strings[play.random]}" Command="{Binding GenerateRandomPuzzleCommand}" />
       </MenuItem>
 
       <MenuItem Header="{Binding Strings[menu.settings]}">
@@ -438,7 +438,7 @@
                 <Button Content="{Binding Strings[play.redo]}" Command="{Binding RedoPlayCommand}" />
                 <Button Content="{Binding Strings[play.rotate]}" Command="{Binding RotateSelectedPlayCommand}" />
                 <Button Content="{Binding Strings[play.flip]}" Command="{Binding FlipSelectedPlayCommand}" />
-                <Button Content="{Binding Strings[play.random]}" Command="{Binding GenerateRandomPuzzleCommand}" />
+                <Button Content="{Binding Strings[play.random]}" Click="OnRandomPuzzleClick" />
                 <TextBlock VerticalAlignment="Center" Margin="12,0,0,0" Classes="hint"
                            Text="{Binding PlayRemainingText}" />
                 <TextBlock VerticalAlignment="Center" Margin="12,0,0,0" Classes="hint"

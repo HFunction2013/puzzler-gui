@@ -20,6 +20,7 @@ public partial class MainWindowViewModel
     private PlayPlacement? _selectedPlayPlacement;
     private GridData? _playBoardSurface;
     private GridData? _playHintSurface;
+    private PlayPlacement? _hintTarget;
 
     public ObservableCollection<PlayTrayItem> PlayTray => _playTray;
 
@@ -176,6 +177,7 @@ public partial class MainWindowViewModel
             return;
         }
 
+        _hintTarget = missing;
         PlayHintSurface = BuildBoardSurface(new[] { missing });
         _playHintCount++;
         OnPropertyChanged(nameof(PlayHintText));
@@ -193,6 +195,7 @@ public partial class MainWindowViewModel
         var current = CapturePlaySnapshot();
         var previous = _playUndo.Pop();
         _playRedo.Push(current);
+        ClearHint();
         ApplyPlaySnapshot(previous);
         StatusText = Loc["status.undo"];
     }
@@ -208,6 +211,7 @@ public partial class MainWindowViewModel
         var current = CapturePlaySnapshot();
         var next = _playRedo.Pop();
         _playUndo.Push(current);
+        ClearHint();
         ApplyPlaySnapshot(next);
         StatusText = Loc["status.redo"];
     }
@@ -243,6 +247,7 @@ public partial class MainWindowViewModel
         }
 
         _selectedPlayPlacement.RotationDegrees = nextRotation * 90;
+        ClearHint();
         RefreshPlaySurfaces();
         CheckWin();
     }
@@ -278,6 +283,7 @@ public partial class MainWindowViewModel
         }
 
         _selectedPlayPlacement.Flipped = !_selectedPlayPlacement.Flipped;
+        ClearHint();
         RefreshPlaySurfaces();
         CheckWin();
     }
@@ -285,29 +291,41 @@ public partial class MainWindowViewModel
     private bool CanRotateSelectedPlay => IsPlayMode && _selectedPlayPlacement is not null;
 
     [RelayCommand]
-    private void GenerateRandomPuzzle()
-    {
-        var requestedCount = Math.Clamp(
-            _document.Pieces.Sum(piece => piece.Count),
-            1,
-            _document.Board.PlayableCells);
-        if (requestedCount <= 0)
-        {
-            return;
-        }
+    private void GenerateRandomPuzzle() =>
+        GenerateRandomPuzzle(_document.Pieces.Sum(piece => piece.Count));
 
-        var groups = PartitionBoard(_document.Board, requestedCount);
-        _document.Pieces.Clear();
-        for (var index = 0; index < groups.Count; index++)
+    public void GenerateRandomPuzzle(int requestedCount)
+    {
+        requestedCount = Math.Clamp(requestedCount, 1, _document.Board.PlayableCells);
+
+        PushEditorSnapshot();
+        _suppressDocumentEvents = true;
+        try
         {
-            var shape = ShapeModel.FromCells(groups[index]);
-            var piece = new PieceModel($"piece{index + 1}", shape, 1);
-            _document.Pieces.Add(piece);
+            var groups = PartitionBoard(_document.Board, requestedCount);
+            _document.Pieces.Clear();
+            for (var index = 0; index < groups.Count; index++)
+            {
+                var shape = ShapeModel.FromCells(groups[index]);
+                var piece = new PieceModel($"piece{index + 1}", shape, 1);
+                _document.Pieces.Add(piece);
+            }
+        }
+        finally
+        {
+            _suppressDocumentEvents = false;
         }
 
         RefreshDocumentState(markDirty: true);
         ClearReport();
+        _baseline = CaptureSnapshot();
         StatusText = Loc["play.randomGenerated"];
+    }
+
+    private void PushEditorSnapshot()
+    {
+        _undoStack.Push(_baseline ?? CaptureSnapshot());
+        _redoStack.Clear();
     }
 
     public PlayPlacement? PlaceFromTray(string pieceTypeId, int row, int col, int rotation, bool flipped)
@@ -421,6 +439,7 @@ public partial class MainWindowViewModel
         _playUndo.Clear();
         _playRedo.Clear();
         PlayHintSurface = null;
+        _hintTarget = null;
         SelectedPlayPlacement = null;
         _playHintCount = 0;
         OnPropertyChanged(nameof(PlayHintText));
@@ -440,11 +459,23 @@ public partial class MainWindowViewModel
         _playUndo.Clear();
         _playRedo.Clear();
         PlayHintSurface = null;
+        _hintTarget = null;
         SelectedPlayPlacement = null;
+    }
+
+    private void ClearHint()
+    {
+        _hintTarget = null;
+        PlayHintSurface = null;
     }
 
     private void AfterPlayMutation()
     {
+        if (_hintTarget is not null)
+        {
+            ClearHint();
+        }
+
         RefreshPlaySurfaces();
         OnPropertyChanged(nameof(PlayRemainingText));
         OnPropertyChanged(nameof(CanUndoPlay));

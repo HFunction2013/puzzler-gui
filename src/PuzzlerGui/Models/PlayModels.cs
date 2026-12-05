@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using PuzzlerGui.Services;
 
 namespace PuzzlerGui.Models;
 
@@ -48,7 +49,7 @@ public sealed partial class PlayPlacement : ObservableObject
         Cells = cells.ToList();
     }
 
-    public List<PlayCell> Cells { get; }
+    public List<PlayCell> Cells { get; } = null!;
 
     public GridData Surface => BuildSurface();
 
@@ -109,7 +110,7 @@ public sealed partial class PlayTrayItem : ObservableObject
         Shape = shape;
     }
 
-    public ShapeModel Shape { get; }
+    public ShapeModel Shape { get; } = null!;
 
     public GridData Surface => Shape.BuildSurface(Palette.All, ColorIndex, 0);
 }

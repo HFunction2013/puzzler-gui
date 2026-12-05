@@ -56,7 +56,6 @@ internal static class PuzzlerNative
         try
         {
             FfiResult result;
-            cancellationToken.ThrowIfCancellationRequested();
             result = _validate!.Invoke(yaml);
             var message = ReadString(result.Error);
             return (result.Status == 0, message);

@@ -518,7 +518,7 @@ public sealed partial class MainWindow : Window
 
     private void OnPlayTrayItemPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: PlayTrayItem item })
+        if (sender is Control { DataContext: PlayTrayItem item })
         {
             _dragPieceTypeId = item.PieceTypeId;
             _dragPlacementId = null;
@@ -568,7 +568,10 @@ public sealed partial class MainWindow : Window
             }
             else
             {
-                ViewModel.MovePlacement(_dragPlacementId, cell.Value.Row, cell.Value.Column, 0, false);
+                var dragged = ViewModel.FindPlayPlacement(_dragPlacementId);
+                var rotation = dragged?.RotationDegrees / 90 ?? 0;
+                var flipped = dragged?.Flipped ?? false;
+                ViewModel.MovePlacement(_dragPlacementId, cell.Value.Row, cell.Value.Column, rotation, flipped);
             }
         }
         else if (_dragPieceTypeId is not null)

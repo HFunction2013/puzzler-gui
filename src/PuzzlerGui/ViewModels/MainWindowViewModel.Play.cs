@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
 using PuzzlerGui.Models;
+using PuzzlerGui.Services;
 
 namespace PuzzlerGui.ViewModels;
 
@@ -12,7 +13,7 @@ public partial class MainWindowViewModel
     private readonly Stack<PlaySnapshot> _playUndo = new();
     private readonly Stack<PlaySnapshot> _playRedo = new();
     private readonly List<PlayPlacement> _targetPlacements = new();
-    private readonly DispatcherTimer _playTimer;
+    private DispatcherTimer _playTimer = null!;
     private DateTimeOffset _playStarted;
     private int _playHintCount;
     private bool _isPlayMode;
@@ -382,6 +383,9 @@ public partial class MainWindowViewModel
         _playPlacements.FirstOrDefault(placement =>
             placement.Cells.Any(cell => cell.Row == row && cell.Column == col));
 
+    public PlayPlacement? FindPlayPlacement(string placementId) =>
+        _playPlacements.FirstOrDefault(placement => placement.Id == placementId);
+
     public void ReturnToTray(string placementId)
     {
         if (!IsPlayMode)
@@ -615,7 +619,9 @@ public partial class MainWindowViewModel
             }
         }
 
-        Random.Shared.Shuffle(playable);
+        var playableArray = playable.ToArray();
+        Random.Shared.Shuffle(playableArray);
+        playable = playableArray.ToList();
         var groups = playable.Take(groupCount).Select(cell => new List<(int Row, int Column)> { cell }).ToList();
         var assigned = new HashSet<(int Row, int Column)>(groups.SelectMany(group => group));
         var remaining = playable.Skip(groupCount).ToList();

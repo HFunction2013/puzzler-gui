@@ -561,7 +561,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public string SolverPathText =>
         _runner.FindSolver() ?? Loc["dialog.solverNotFound"];
 
-    public bool SolverFound => _runner.FindSolver() is not null;
+    public bool SolverFound => PuzzlerNative.IsAvailable || _runner.FindSolver() is not null;
 
     public bool HasReport => _lastReport is not null;
 

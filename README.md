@@ -49,16 +49,17 @@ solver, and flip through every distinct tiling without touching a terminal.
 
 - [.NET 8 SDK](https://dotnet.microsoft.com/download) (or the Native AOT
   release archives, which need no .NET runtime installed).
-- The **puzzler** command-line program. Release archives of this GUI already
-  bundle a matching solver; when building from source, either put `puzzler`
-  next to the application or select it in **Settings → Solver**.
+- The **puzzler** solver, either as the native shared library beside the GUI
+  or as the command-line fallback. Release archives already bundle a matching
+  solver; when building from source, put the shared library or `puzzler`
+  (`puzzler.exe` on Windows) next to the application, select it in
+  **Settings → Solver**, or put it on `PATH`.
 
-The GUI looks for the solver in this order:
-
-1. the path saved in Settings,
-2. the `PUZZLER_PATH` environment variable,
-3. `puzzler` (`puzzler.exe` on Windows) next to the application,
-4. `puzzler` on `PATH`.
+The GUI first loads the native shared library beside the application:
+`libpuzzler.so` on Linux, `libpuzzler.dylib` on macOS, and `puzzler.dll` on
+Windows. If that library is unavailable, it falls back to the executable in
+the path saved in Settings, the `PUZZLER_PATH` environment variable, the
+application directory, or `PATH`.
 
 ## Build and run
 

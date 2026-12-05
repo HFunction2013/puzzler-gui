@@ -196,7 +196,7 @@ public sealed class PuzzlerRunner
                 Status = SolveStatus.Success,
                 Report = report,
                 RawJson = json,
-                Message = native.Error,
+                Message = native.Error ?? string.Empty,
                 Duration = stopwatch.Elapsed,
             },
             2 => new SolveOutcome

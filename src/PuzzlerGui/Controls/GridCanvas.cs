@@ -290,6 +290,8 @@ public sealed class GridCanvas : Control
         CellPaintRequested?.Invoke(this, new CellPaintEventArgs(cell.Row, cell.Column, filled));
     }
 
+    public (int Row, int Column)? HitTestCell(Point point) => HitTest(point);
+
     private (int Row, int Column)? HitTest(Point point)
     {
         var data = Data;

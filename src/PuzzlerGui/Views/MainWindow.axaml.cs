@@ -6,6 +6,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using PuzzlerGui.Controls;
+using PuzzlerGui.Models;
 using PuzzlerGui.Services;
 using PuzzlerGui.ViewModels;
 
@@ -15,6 +16,8 @@ public sealed partial class MainWindow : Window
 {
     private bool _forceClose;
     private bool _closePromptOpen;
+    private string? _dragPieceTypeId;
+    private string? _dragPlacementId;
 
     public MainWindow()
     {
@@ -32,6 +35,13 @@ public sealed partial class MainWindow : Window
         {
             pieceCanvas.CellPaintRequested += (_, args) =>
                 ViewModel.PaintPieceCell(args.Row, args.Column, args.Filled);
+        }
+
+        var playBoardCanvas = this.FindControl<GridCanvas>("PlayBoardCanvas");
+        if (playBoardCanvas is not null)
+        {
+            playBoardCanvas.PointerPressed += OnPlayBoardPressed;
+            playBoardCanvas.PointerReleased += OnPlayBoardReleased;
         }
 
         DragDrop.SetAllowDrop(this, true);
@@ -504,6 +514,75 @@ public sealed partial class MainWindow : Window
         {
             await ShowError(Loc["error.cannotExport"], error ?? Loc["error.unknown"]);
         }
+    }
+
+    private void OnPlayTrayItemPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: PlayTrayItem item })
+        {
+            _dragPieceTypeId = item.PieceTypeId;
+            _dragPlacementId = null;
+        }
+    }
+
+    private void OnPlayBoardPressed(object? sender, PointerPressedEventArgs e)
+    {
+        var canvas = (GridCanvas)sender;
+        var cell = canvas.HitTestCell(e.GetPosition(canvas));
+        if (cell is null)
+        {
+            return;
+        }
+
+        var placement = ViewModel.PlacementAt(cell.Value.Row, cell.Value.Column);
+        if (placement is not null)
+        {
+            ViewModel.SelectedPlayPlacement = placement;
+            _dragPlacementId = placement.Id;
+        }
+
+        if (e.Properties.IsRightButtonPressed && placement is not null &&
+            ViewModel.RotateSelectedPlayCommand.CanExecute(null))
+        {
+            ViewModel.RotateSelectedPlayCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
+
+    private void OnPlayBoardReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        var canvas = (GridCanvas)sender;
+        var cell = canvas.HitTestCell(e.GetPosition(canvas));
+        if (cell is null)
+        {
+            ClearPlayDrag();
+            return;
+        }
+
+        if (_dragPlacementId is not null)
+        {
+            var existing = ViewModel.PlacementAt(cell.Value.Row, cell.Value.Column);
+            if (existing?.Id == _dragPlacementId)
+            {
+                ViewModel.ReturnToTray(_dragPlacementId);
+            }
+            else
+            {
+                ViewModel.MovePlacement(_dragPlacementId, cell.Value.Row, cell.Value.Column, 0, false);
+            }
+        }
+        else if (_dragPieceTypeId is not null)
+        {
+            ViewModel.PlaceFromTray(_dragPieceTypeId, cell.Value.Row, cell.Value.Column, 0, false);
+        }
+
+        ClearPlayDrag();
+    }
+
+    private void ClearPlayDrag()
+    {
+        _dragPieceTypeId = null;
+        _dragPlacementId = null;
     }
 
     // ------------------------------------------------------------ drag & drop

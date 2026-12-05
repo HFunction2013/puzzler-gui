@@ -78,6 +78,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         RecentFiles = new ObservableCollection<string>(settings.RecentFiles);
         TriStateOptions = new ObservableCollection<TriStateOption>();
         ReloadTriStateOptions();
+        InitializePlay();
 
         SelectedPiece = _document.Pieces.FirstOrDefault();
         RefreshDocumentState(markDirty: false);

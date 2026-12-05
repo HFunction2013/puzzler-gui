@@ -1,0 +1,659 @@
+using System.Collections.ObjectModel;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.Input;
+using PuzzlerGui.Models;
+
+namespace PuzzlerGui.ViewModels;
+
+public partial class MainWindowViewModel
+{
+    private readonly ObservableCollection<PlayTrayItem> _playTray = new();
+    private readonly ObservableCollection<PlayPlacement> _playPlacements = new();
+    private readonly Stack<PlaySnapshot> _playUndo = new();
+    private readonly Stack<PlaySnapshot> _playRedo = new();
+    private readonly List<PlayPlacement> _targetPlacements = new();
+    private readonly DispatcherTimer _playTimer;
+    private DateTimeOffset _playStarted;
+    private int _playHintCount;
+    private bool _isPlayMode;
+    private PlayPlacement? _selectedPlayPlacement;
+    private GridData? _playBoardSurface;
+    private GridData? _playHintSurface;
+
+    public ObservableCollection<PlayTrayItem> PlayTray => _playTray;
+
+    public ObservableCollection<PlayPlacement> PlayPlacements => _playPlacements;
+
+    public bool IsPlayMode
+    {
+        get => _isPlayMode;
+        private set
+        {
+            if (SetProperty(ref _isPlayMode, value))
+            {
+                OnPropertyChanged(nameof(CanEnterPlay));
+                OnPropertyChanged(nameof(CanUndoPlay));
+                OnPropertyChanged(nameof(CanRedoPlay));
+                EnterPlayCommand.NotifyCanExecuteChanged();
+                ExitPlayCommand.NotifyCanExecuteChanged();
+                ShowHintCommand.NotifyCanExecuteChanged();
+                UndoPlayCommand.NotifyCanExecuteChanged();
+                RedoPlayCommand.NotifyCanExecuteChanged();
+                RotateSelectedPlayCommand.NotifyCanExecuteChanged();
+                FlipSelectedPlayCommand.NotifyCanExecuteChanged();
+            }
+        }
+    }
+
+    public PlayPlacement? SelectedPlayPlacement
+    {
+        get => _selectedPlayPlacement;
+        set
+        {
+            if (SetProperty(ref _selectedPlayPlacement, value))
+            {
+                RotateSelectedPlayCommand.NotifyCanExecuteChanged();
+                FlipSelectedPlayCommand.NotifyCanExecuteChanged();
+            }
+        }
+    }
+
+    public GridData? PlayBoardSurface
+    {
+        get => _playBoardSurface;
+        private set => SetProperty(ref _playBoardSurface, value);
+    }
+
+    public GridData? PlayHintSurface
+    {
+        get => _playHintSurface;
+        private set => SetProperty(ref _playHintSurface, value);
+    }
+
+    public string PlayElapsedText => string.Format(Loc["stat.elapsedSeconds"], (_playTimer.IsEnabled ? DateTimeOffset.Now - _playStarted : TimeSpan.Zero).TotalSeconds);
+
+    public string PlayHintText => string.Format(Loc["play.hintCount"], _playHintCount);
+
+    public string PlayRemainingText =>
+        string.Format(Loc["play.remaining"], _playTray.Sum(item => item.Remaining));
+
+    public string PlayStatusText => IsPlayMode ? Loc["play.started"] : Loc["status.ready"];
+
+    public bool CanEnterPlay => !_isSolving && !_isPlayMode;
+
+    public bool CanUndoPlay => _isPlayMode && _playUndo.Count > 0;
+
+    public bool CanRedoPlay => _isPlayMode && _playRedo.Count > 0;
+
+    private void InitializePlay()
+    {
+        _playTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _playTimer.Tick += (_, _) =>
+        {
+            OnPropertyChanged(nameof(PlayElapsedText));
+        };
+    }
+
+    [RelayCommand(CanExecute = nameof(CanEnterPlay))]
+    private async Task EnterPlayAsync()
+    {
+        ClearBanner();
+        _document.Validate(out var errors, out _);
+        if (errors.Count > 0)
+        {
+            SetBanner(BannerKind.Error, string.Format(Loc["banner.fixErrors"], errors[0]));
+            return;
+        }
+
+        if (!SolverFound)
+        {
+            SetBanner(BannerKind.Error, Loc["banner.solverMissing"]);
+            return;
+        }
+
+        var outcome = await _runner.SolveAsync(_document, BuildSolveParameters(), CancellationToken.None);
+        if (outcome.Status != SolveStatus.Success)
+        {
+            SetBanner(BannerKind.Warning, LocalizeOutcomeMessage(outcome));
+            return;
+        }
+
+        _targetPlacements.Clear();
+        var report = outcome.Report;
+        var solution = report?.Solutions.FirstOrDefault();
+        if (report is not null && solution is not null)
+        {
+            foreach (var placement in solution.Placements)
+            {
+                var piece = _document.Pieces.FirstOrDefault(candidate => candidate.Id == placement.Piece);
+                var colorIndex = piece?.ColorIndex ?? placement.PieceIndex + 1;
+                var cells = placement.Cells
+                    .Where(cell => cell.Length >= 2)
+                    .Select(cell => new PlayCell(cell[1], cell[0]))
+                    .ToList();
+                _targetPlacements.Add(new PlayPlacement(
+                    Guid.NewGuid().ToString("N"),
+                    placement.Piece,
+                    placement.Piece,
+                    colorIndex,
+                    placement.RotationDegrees,
+                    placement.Flipped,
+                    cells));
+            }
+        }
+
+        ResetPlayState();
+        IsPlayMode = true;
+        _playStarted = DateTimeOffset.Now;
+        _playTimer.Start();
+        StatusText = Loc["play.started"];
+    }
+
+    [RelayCommand(CanExecute = nameof(IsPlayMode))]
+    private void ExitPlay()
+    {
+        _playTimer.Stop();
+        ClearPlayState();
+        IsPlayMode = false;
+        StatusText = Loc["status.ready"];
+    }
+
+    [RelayCommand(CanExecute = nameof(IsPlayMode))]
+    private void ShowHint()
+    {
+        if (_targetPlacements.Count == 0)
+        {
+            return;
+        }
+
+        var missing = _targetPlacements.FirstOrDefault(target =>
+            !_playPlacements.Any(placed =>
+                placed.PieceTypeId == target.PieceTypeId && placed.Matches(target.Cells)));
+        if (missing is null)
+        {
+            PlayHintSurface = null;
+            return;
+        }
+
+        PlayHintSurface = BuildBoardSurface(new[] { missing });
+        _playHintCount++;
+        OnPropertyChanged(nameof(PlayHintText));
+        StatusText = Loc["play.hintShown"];
+    }
+
+    [RelayCommand(CanExecute = nameof(CanUndoPlay))]
+    private void UndoPlay()
+    {
+        if (!CanUndoPlay)
+        {
+            return;
+        }
+
+        var current = CapturePlaySnapshot();
+        var previous = _playUndo.Pop();
+        _playRedo.Push(current);
+        ApplyPlaySnapshot(previous);
+        StatusText = Loc["status.undo"];
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRedoPlay))]
+    private void RedoPlay()
+    {
+        if (!CanRedoPlay)
+        {
+            return;
+        }
+
+        var current = CapturePlaySnapshot();
+        var next = _playRedo.Pop();
+        _playUndo.Push(current);
+        ApplyPlaySnapshot(next);
+        StatusText = Loc["status.redo"];
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRotateSelectedPlay))]
+    private void RotateSelectedPlay()
+    {
+        if (_selectedPlayPlacement is null)
+        {
+            return;
+        }
+
+        var source = FindPiece(_selectedPlayPlacement.PieceTypeId);
+        if (source is null)
+        {
+            return;
+        }
+
+        var nextRotation = (_selectedPlayPlacement.RotationDegrees / 90 + 1) % 4;
+        var anchorRow = _selectedPlayPlacement.Cells.Min(cell => cell.Row);
+        var anchorCol = _selectedPlayPlacement.Cells.Min(cell => cell.Column);
+        var cells = BuildOrientedCells(source.Shape, anchorRow, anchorCol, nextRotation, _selectedPlayPlacement.Flipped);
+        if (!CellsValid(cells) || Overlaps(cells, _selectedPlayPlacement.Id))
+        {
+            return;
+        }
+
+        PushPlaySnapshot();
+        _selectedPlayPlacement.Cells.Clear();
+        foreach (var cell in cells)
+        {
+            _selectedPlayPlacement.Cells.Add(cell);
+        }
+
+        _selectedPlayPlacement.RotationDegrees = nextRotation * 90;
+        RefreshPlaySurfaces();
+        CheckWin();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRotateSelectedPlay))]
+    private void FlipSelectedPlay()
+    {
+        if (_selectedPlayPlacement is null)
+        {
+            return;
+        }
+
+        var source = FindPiece(_selectedPlayPlacement.PieceTypeId);
+        if (source is null)
+        {
+            return;
+        }
+
+        var rotation = _selectedPlayPlacement.RotationDegrees / 90;
+        var anchorRow = _selectedPlayPlacement.Cells.Min(cell => cell.Row);
+        var anchorCol = _selectedPlayPlacement.Cells.Min(cell => cell.Column);
+        var cells = BuildOrientedCells(source.Shape, anchorRow, anchorCol, rotation, !_selectedPlayPlacement.Flipped);
+        if (!CellsValid(cells) || Overlaps(cells, _selectedPlayPlacement.Id))
+        {
+            return;
+        }
+
+        PushPlaySnapshot();
+        _selectedPlayPlacement.Cells.Clear();
+        foreach (var cell in cells)
+        {
+            _selectedPlayPlacement.Cells.Add(cell);
+        }
+
+        _selectedPlayPlacement.Flipped = !_selectedPlayPlacement.Flipped;
+        RefreshPlaySurfaces();
+        CheckWin();
+    }
+
+    private bool CanRotateSelectedPlay => IsPlayMode && _selectedPlayPlacement is not null;
+
+    [RelayCommand]
+    private void GenerateRandomPuzzle()
+    {
+        var requestedCount = Math.Clamp(_document.PieceTypes, 1, _document.Board.PlayableCells);
+        if (requestedCount <= 0)
+        {
+            return;
+        }
+
+        var groups = PartitionBoard(_document.Board, requestedCount);
+        _document.Pieces.Clear();
+        for (var index = 0; index < groups.Count; index++)
+        {
+            var shape = ShapeModel.FromCells(groups[index]);
+            var piece = new PieceModel($"piece{index + 1}", shape, 1);
+            _document.Pieces.Add(piece);
+        }
+
+        RefreshDocumentState(markDirty: true);
+        ClearReport();
+        StatusText = Loc["play.randomGenerated"];
+    }
+
+    public PlayPlacement? PlaceFromTray(string pieceTypeId, int row, int col, int rotation, bool flipped)
+    {
+        if (!IsPlayMode)
+        {
+            return null;
+        }
+
+        var source = FindPiece(pieceTypeId);
+        var trayItem = _playTray.FirstOrDefault(item => item.PieceTypeId == pieceTypeId);
+        if (source is null || trayItem is null || trayItem.Remaining <= 0)
+        {
+            return null;
+        }
+
+        var cells = BuildOrientedCells(source.Shape, row, col, rotation, flipped);
+        if (!CellsValid(cells) || Overlaps(cells, null))
+        {
+            return null;
+        }
+
+        PushPlaySnapshot();
+        var placement = new PlayPlacement(
+            Guid.NewGuid().ToString("N"),
+            pieceTypeId,
+            source.Id,
+            source.ColorIndex,
+            rotation * 90,
+            flipped,
+            cells);
+        _playPlacements.Add(placement);
+        trayItem.Remaining--;
+        SelectedPlayPlacement = placement;
+        AfterPlayMutation();
+        return placement;
+    }
+
+    public PlayPlacement? MovePlacement(string placementId, int row, int col, int rotation, bool flipped)
+    {
+        if (!IsPlayMode)
+        {
+            return null;
+        }
+
+        var existing = _playPlacements.FirstOrDefault(item => item.Id == placementId);
+        var source = FindPiece(existing?.PieceTypeId ?? string.Empty);
+        if (existing is null || source is null)
+        {
+            return null;
+        }
+
+        var cells = BuildOrientedCells(source.Shape, row, col, rotation, flipped);
+        if (!CellsValid(cells) || Overlaps(cells, existing.Id))
+        {
+            return null;
+        }
+
+        PushPlaySnapshot();
+        _playPlacements.Remove(existing);
+        var moved = new PlayPlacement(
+            existing.Id,
+            existing.PieceTypeId,
+            existing.PieceName,
+            existing.ColorIndex,
+            rotation * 90,
+            flipped,
+            cells);
+        _playPlacements.Add(moved);
+        SelectedPlayPlacement = moved;
+        AfterPlayMutation();
+        return moved;
+    }
+
+    public PlayPlacement? PlacementAt(int row, int col) =>
+        _playPlacements.FirstOrDefault(placement =>
+            placement.Cells.Any(cell => cell.Row == row && cell.Column == col));
+
+    public void ReturnToTray(string placementId)
+    {
+        if (!IsPlayMode)
+        {
+            return;
+        }
+
+        var existing = _playPlacements.FirstOrDefault(item => item.Id == placementId);
+        if (existing is null)
+        {
+            return;
+        }
+
+        PushPlaySnapshot();
+        _playPlacements.Remove(existing);
+        var trayItem = _playTray.FirstOrDefault(item => item.PieceTypeId == existing.PieceTypeId);
+        if (trayItem is not null)
+        {
+            trayItem.Remaining++;
+        }
+
+        SelectedPlayPlacement = null;
+        AfterPlayMutation();
+    }
+
+    private void ResetPlayState()
+    {
+        _playPlacements.Clear();
+        _playTray.Clear();
+        _playUndo.Clear();
+        _playRedo.Clear();
+        PlayHintSurface = null;
+        SelectedPlayPlacement = null;
+        _playHintCount = 0;
+        OnPropertyChanged(nameof(PlayHintText));
+
+        foreach (var piece in _document.Pieces)
+        {
+            _playTray.Add(new PlayTrayItem(piece.Id, piece.Id, piece.ColorIndex, piece.Count, piece.Shape.Clone()));
+        }
+
+        RefreshPlaySurfaces();
+    }
+
+    private void ClearPlayState()
+    {
+        _playPlacements.Clear();
+        _playTray.Clear();
+        _playUndo.Clear();
+        _playRedo.Clear();
+        PlayHintSurface = null;
+        SelectedPlayPlacement = null;
+    }
+
+    private void AfterPlayMutation()
+    {
+        RefreshPlaySurfaces();
+        OnPropertyChanged(nameof(PlayRemainingText));
+        OnPropertyChanged(nameof(CanUndoPlay));
+        OnPropertyChanged(nameof(CanRedoPlay));
+        UndoPlayCommand.NotifyCanExecuteChanged();
+        RedoPlayCommand.NotifyCanExecuteChanged();
+        CheckWin();
+    }
+
+    private void RefreshPlaySurfaces()
+    {
+        PlayBoardSurface = BuildBoardSurface(_playPlacements);
+        OnPropertyChanged(nameof(PlayRemainingText));
+    }
+
+    private bool CellsValid(IReadOnlyList<PlayCell> cells)
+    {
+        return cells.All(cell => _document.Board.IsPlayable(cell.Row, cell.Column));
+    }
+
+    private bool Overlaps(IReadOnlyList<PlayCell> cells, string? excludedPlacementId)
+    {
+        foreach (var placement in _playPlacements)
+        {
+            if (placement.Id == excludedPlacementId)
+            {
+                continue;
+            }
+
+            foreach (var existing in placement.Cells)
+            {
+                if (cells.Any(cell => cell.Row == existing.Row && cell.Column == existing.Column))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static List<PlayCell> BuildOrientedCells(
+        ShapeModel shape,
+        int anchorRow,
+        int anchorCol,
+        int rotation,
+        bool flipped)
+    {
+        var coords = new List<(int Row, int Column)>();
+        for (var row = 0; row < shape.Height; row++)
+        {
+            for (var col = 0; col < shape.Width; col++)
+            {
+                if (shape.IsFilled(row, col))
+                {
+                    coords.Add((row, col));
+                }
+            }
+        }
+
+        if (flipped)
+        {
+            coords = coords.Select(cell => (cell.Row, shape.Width - 1 - cell.Column)).ToList();
+        }
+
+        for (var turn = 0; turn < rotation; turn++)
+        {
+            var height = shape.Height;
+            coords = coords.Select(cell => (cell.Column, height - 1 - cell.Row)).ToList();
+        }
+
+        var minRow = coords.Min(cell => cell.Row);
+        var minCol = coords.Min(cell => cell.Column);
+        return coords
+            .Select(cell => new PlayCell(anchorRow + cell.Row - minRow, anchorCol + cell.Column - minCol))
+            .ToList();
+    }
+
+    private static GridData BuildBoardSurface(IEnumerable<PlayPlacement> placements)
+    {
+        var width = 1;
+        var height = 1;
+        var cells = new int[1];
+        var labels = new[] { string.Empty };
+        var list = placements.ToList();
+        if (list.Count > 0)
+        {
+            width = list.Max(placement => placement.Cells.Max(cell => cell.Column)) + 1;
+            height = list.Max(placement => placement.Cells.Max(cell => cell.Row)) + 1;
+            cells = new int[width * height];
+            labels = new string[width * height];
+            foreach (var placement in list)
+            {
+                foreach (var cell in placement.Cells)
+                {
+                    var index = cell.Row * width + cell.Column;
+                    cells[index] = placement.ColorIndex;
+                    labels[index] = placement.ColorIndex.ToString();
+                }
+            }
+        }
+
+        return new GridData(width, height, cells, labels, Palette.All);
+    }
+
+    private PlaySnapshot CapturePlaySnapshot() => new(
+        _playPlacements.Select(placement => new PlayPlacement(
+            placement.Id,
+            placement.PieceTypeId,
+            placement.PieceName,
+            placement.ColorIndex,
+            placement.RotationDegrees,
+            placement.Flipped,
+            placement.Cells.ToList())).ToList(),
+        _playTray.ToDictionary(item => item.PieceTypeId, item => item.Remaining));
+
+    private void ApplyPlaySnapshot(PlaySnapshot snapshot)
+    {
+        _playPlacements.Clear();
+        foreach (var placement in snapshot.Placements)
+        {
+            _playPlacements.Add(placement);
+        }
+
+        foreach (var item in _playTray)
+        {
+            item.Remaining = snapshot.RemainingByPiece.GetValueOrDefault(item.PieceTypeId);
+        }
+
+        SelectedPlayPlacement = null;
+        RefreshPlaySurfaces();
+        OnPropertyChanged(nameof(PlayRemainingText));
+    }
+
+    private void PushPlaySnapshot()
+    {
+        _playUndo.Push(CapturePlaySnapshot());
+        _playRedo.Clear();
+    }
+
+    private void CheckWin()
+    {
+        if (_targetPlacements.Count == 0 || _playPlacements.Count != _targetPlacements.Count)
+        {
+            return;
+        }
+
+        var won = _targetPlacements.All(target =>
+            _playPlacements.Any(placed =>
+                placed.PieceTypeId == target.PieceTypeId && placed.Matches(target.Cells)));
+        if (!won)
+        {
+            return;
+        }
+
+        _playTimer.Stop();
+        SetBanner(BannerKind.Success, Loc["play.won"]);
+        StatusText = Loc["play.won"];
+    }
+
+    private PieceModel? FindPiece(string id) =>
+        _document.Pieces.FirstOrDefault(piece => piece.Id == id);
+
+    private static List<List<(int Row, int Column)>> PartitionBoard(BoardModel board, int groupCount)
+    {
+        var playable = new List<(int Row, int Column)>();
+        for (var row = 0; row < board.Height; row++)
+        {
+            for (var col = 0; col < board.Width; col++)
+            {
+                if (board.IsPlayable(row, col))
+                {
+                    playable.Add((row, col));
+                }
+            }
+        }
+
+        Random.Shared.Shuffle(playable);
+        var groups = playable.Take(groupCount).Select(cell => new List<(int Row, int Column)> { cell }).ToList();
+        var assigned = new HashSet<(int Row, int Column)>(groups.SelectMany(group => group));
+        var remaining = playable.Skip(groupCount).ToList();
+
+        while (remaining.Count > 0)
+        {
+            var group = groups[Random.Shared.Next(groups.Count)];
+            var candidates = new List<(int Row, int Column)>();
+            foreach (var cell in group)
+            {
+                foreach (var neighbor in Neighbors(cell.Row, cell.Column))
+                {
+                    if (!assigned.Contains(neighbor) && remaining.Contains(neighbor))
+                    {
+                        candidates.Add(neighbor);
+                    }
+                }
+            }
+
+            if (candidates.Count == 0)
+            {
+                continue;
+            }
+
+            var picked = candidates[Random.Shared.Next(candidates.Count)];
+            group.Add(picked);
+            assigned.Add(picked);
+            remaining.Remove(picked);
+        }
+
+        return groups;
+    }
+
+    private static IEnumerable<(int Row, int Column)> Neighbors(int row, int col)
+    {
+        yield return (row - 1, col);
+        yield return (row + 1, col);
+        yield return (row, col - 1);
+        yield return (row, col + 1);
+    }
+}

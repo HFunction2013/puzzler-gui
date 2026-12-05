@@ -206,10 +206,12 @@ jobs:
             front-end for the [`puzzler`](https://github.com/HFunction2013/puzzler)
             exact-cover solver.
 
-            Each archive is self-contained: it includes the GUI and the latest
-            prebuilt `puzzler` executable from the puzzler release, so no .NET
-            runtime or Rust toolchain is needed. Unpack the archive for your
-            platform and start `PuzzlerGui` (`PuzzlerGui.exe` on Windows).
+            Each archive is self-contained: it includes the GUI, the latest
+            prebuilt `puzzler` shared library (`libpuzzler.so`, `libpuzzler.dylib`
+            or `puzzler.dll`) and the matching `puzzler` executable as a fallback
+            from the puzzler release, so no .NET runtime or Rust toolchain is
+            needed. Unpack the archive for your platform and start `PuzzlerGui`
+            (`PuzzlerGui.exe` on Windows).
             Windows x64 also has an English MSI installer that supports a custom
             install folder, optional shortcuts, opening `.pzle` files from
             Explorer, launching puzzler-gui after setup by default, and removing

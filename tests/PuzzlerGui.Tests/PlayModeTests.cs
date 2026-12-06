@@ -57,7 +57,8 @@ public sealed class PlayModeTests : IDisposable
         Assert.Equal(new[] { 4, 4, 4, 4 }, MainWindowViewModel.BuildSizeTargets(16, 4, RandomPieceSizingModes.Even));
         Assert.Equal(
             new[] { 3, 3, 3, 3, 2 },
-            MainWindowViewModel.BuildSizeTargets(14, 4, RandomPieceSizingModes.Even));        Assert.Null(MainWindowViewModel.BuildSizeTargets(16, 4, RandomPieceSizingModes.Uneven));
+            MainWindowViewModel.BuildSizeTargets(14, 4, RandomPieceSizingModes.Even));
+        Assert.Null(MainWindowViewModel.BuildSizeTargets(16, 4, RandomPieceSizingModes.Uneven));
     }
 
     [Fact]

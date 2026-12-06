@@ -896,30 +896,26 @@ public partial class MainWindowViewModel
         switch (RandomPieceSizingModes.Normalize(sizing))
         {
             case RandomPieceSizingModes.Even:
-            {
-                var size = cellCount / groupCount;
-                var targets = Enumerable.Repeat(size, groupCount).ToList();
-                var leftover = cellCount - (size * groupCount);
+                var evenSize = cellCount / groupCount;
+                var evenTargets = Enumerable.Repeat(evenSize, groupCount).ToList();
+                var leftover = cellCount - (evenSize * groupCount);
                 if (leftover > 0)
                 {
                     // The board does not divide evenly; the remainder becomes one smaller piece.
-                    targets.Add(leftover);
+                    evenTargets.Add(leftover);
                 }
 
-                return targets;
-            }
+                return evenTargets;
             case RandomPieceSizingModes.Balanced:
-            {
                 var small = cellCount / groupCount;
                 var largerCount = cellCount % groupCount;
-                var targets = new List<int>(groupCount);
+                var balancedTargets = new List<int>(groupCount);
                 for (var i = 0; i < groupCount; i++)
                 {
-                    targets.Add(i < largerCount ? small + 1 : small);
+                    balancedTargets.Add(i < largerCount ? small + 1 : small);
                 }
 
-                return targets.Where(target => target > 0).ToList();
-            }
+                return balancedTargets.Where(target => target > 0).ToList();
             default:
                 return null;
         }

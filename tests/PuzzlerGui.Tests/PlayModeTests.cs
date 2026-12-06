@@ -21,7 +21,8 @@ public sealed class PlayModeTests : IDisposable
 
         viewModel.GenerateRandomPuzzleCommand.Execute(null);
 
-        Assert.Equal(8, viewModel.Document.Pieces.Count);
+        // Symmetric shapes collapse into one type, so only the copy total is fixed.
+        Assert.Equal(8, viewModel.Document.Pieces.Sum(piece => piece.Count));
         Assert.Equal(16, viewModel.Document.TotalPieceCells);
         Assert.All(viewModel.Document.Pieces, piece => Assert.True(piece.Shape.IsConnected()));
     }
@@ -160,8 +161,9 @@ public sealed class PlayModeTests : IDisposable
     [Fact]
     public void CanonicalShapeKey_RespectsFlipRules()
     {
-        var l = ShapeModel.FromCells(new[] { (0, 0), (1, 0), (1, 1) });
-        var mirrored = ShapeModel.FromCells(new[] { (0, 1), (1, 0), (1, 1) });
+        // The L tetromino is chiral; the L triomino is not, so it cannot test flips.
+        var l = ShapeModel.FromCells(new[] { (0, 0), (1, 0), (2, 0), (2, 1) });
+        var mirrored = ShapeModel.FromCells(new[] { (0, 1), (1, 1), (2, 1), (2, 0) });
 
         Assert.NotEqual(
             MainWindowViewModel.CanonicalShapeKey(l, allowRotate: true, allowFlip: false),

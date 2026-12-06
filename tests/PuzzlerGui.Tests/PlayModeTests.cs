@@ -139,7 +139,8 @@ public sealed class PlayModeTests : IDisposable
 
         viewModel.GenerateRandomPuzzle(4, RandomPieceSizingModes.Balanced);
 
-        Assert.Equal(4, viewModel.Document.Pieces.Count);
+        // Congruent tetrominoes merge, so only the copy total and sizes are fixed.
+        Assert.Equal(4, viewModel.Document.Pieces.Sum(piece => piece.Count));
         Assert.Equal(16, viewModel.Document.TotalPieceCells);
         Assert.All(viewModel.Document.Pieces, piece => Assert.Equal(4, piece.Area));
     }

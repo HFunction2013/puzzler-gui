@@ -153,10 +153,10 @@ public sealed class GridCanvas : Control
             (bounds.Height - gridHeight) / 2);
 
         var dark = ActualThemeVariant == ThemeVariant.Dark;
-        var blockedBrush = new SolidColorBrush(dark ? Color.Parse("#1B2130") : Color.Parse("#EDF1F6"));
+        var blockedBrush = new SolidColorBrush(dark ? Color.Parse("#0D1219") : Color.Parse("#E3E9F2"));
         var gridPen = new Pen(new SolidColorBrush(dark ? Color.Parse("#334156") : Color.Parse("#CBD5E1")), 1);
         var blockedPen = new Pen(new SolidColorBrush(dark ? Color.Parse("#2B3446") : Color.Parse("#DCE4EE")), 1);
-        var emptyBrush = new SolidColorBrush(dark ? Color.Parse("#161C27") : Color.Parse("#FBFCFE"));
+        var emptyBrush = new SolidColorBrush(dark ? Color.Parse("#161C27") : Color.Parse("#F8FAFD"));
 
         for (var row = 0; row < data.Rows; row++)
         {
@@ -170,9 +170,45 @@ public sealed class GridCanvas : Control
                     cell,
                     cell);
 
-                if (value == 0 && ShowEmptyCells)
+                if (ShowEmptyCells)
                 {
-                    context.DrawRectangle(emptyBrush, gridPen, rect);
+                    // The play overlay draws its own board: negative is a hole,
+                    // zero is a playable but still empty cell.
+                    if (value < 0)
+                    {
+                        context.DrawRectangle(blockedBrush, blockedPen, rect);
+                    }
+                    else if (value == 0)
+                    {
+                        context.DrawRectangle(emptyBrush, gridPen, rect);
+                    }
+                    else
+                    {
+                        var tileColor = data.ColorAt(value);
+                        context.DrawRectangle(new SolidColorBrush(tileColor), gridPen, rect);
+                        if (ShowLabels && cell >= 14)
+                        {
+                            var label = index < data.Labels.Length ? data.Labels[index] : string.Empty;
+                            if (label.Length > 0)
+                            {
+                                var textBrush = new SolidColorBrush(Palette.TextColorFor(tileColor));
+                                var fontSize = Math.Clamp(cell * 0.42, 8.0, 22.0);
+                                var formatted = new FormattedText(
+                                    label,
+                                    CultureInfo.InvariantCulture,
+                                    FlowDirection.LeftToRight,
+                                    new Typeface(FontFamily.Default),
+                                    fontSize,
+                                    textBrush);
+                                context.DrawText(
+                                    formatted,
+                                    new Point(
+                                        rect.Center.X - formatted.Width / 2,
+                                        rect.Center.Y - formatted.Height / 2));
+                            }
+                        }
+                    }
+
                     continue;
                 }
 

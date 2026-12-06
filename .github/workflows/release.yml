@@ -9,7 +9,7 @@ on:
       version:
         description: Version to stamp into the build (without a leading v)
         required: false
-        default: '1.2.0'
+        default: '1.2.1'
 
 permissions:
   contents: write
@@ -59,7 +59,7 @@ jobs:
             VERSION="${GITHUB_REF_NAME#v}"
           else
             VERSION="${{ github.event.inputs.version }}"
-            if [ -z "$VERSION" ]; then VERSION="1.2.0"; fi
+            if [ -z "$VERSION" ]; then VERSION="1.2.1"; fi
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "Building puzzler-gui $VERSION for $RID"
@@ -165,6 +165,23 @@ jobs:
             -p:Version=$env:VERSION `
             -p:Platform=x64
           $msi = Get-ChildItem installer -Recurse -Filter '*.msi' | Select-Object -First 1
+
+          # Apps & Features needs ARPPRODUCTICON; fail the build if it is missing.
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $database = $installer.OpenDatabase($msi.FullName, 0)
+          $query = 'SELECT `Value` FROM `Property` WHERE `Property` = ''ARPPRODUCTICON'''
+          $view = $database.OpenView($query)
+          $view.Execute()
+          $record = $view.Fetch()
+          if (-not $record) {
+            throw 'MSI does not set ARPPRODUCTICON; Apps & Features would show no icon.'
+          }
+          $icon = $record.StringData(1)
+          if ($icon -ne 'AppIcon') {
+            throw "Unexpected ARPPRODUCTICON value: $icon"
+          }
+          Write-Host "MSI ARPPRODUCTICON = $icon"
+
           Copy-Item $msi.FullName "dist/$($msi.Name)"
           Get-ChildItem dist
 

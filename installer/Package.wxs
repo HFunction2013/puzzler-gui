@@ -31,6 +31,7 @@
     </UI>
 
     <Icon Id="AppIcon" SourceFile="puzzler-gui.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
 
     <Feature Id="Main" Title="puzzler-gui" Description="The GUI application and puzzler solver." Level="1" ConfigurableDirectory="INSTALLFOLDER">
       <ComponentGroupRef Id="AppFiles" />

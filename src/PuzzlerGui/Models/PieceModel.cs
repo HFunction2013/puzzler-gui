@@ -22,6 +22,14 @@ public sealed partial class PieceModel : ObservableObject
     [ObservableProperty]
     private int _colorIndex = 1;
 
+    /// <summary>Copies left in the play session, or null outside play.</summary>
+    [ObservableProperty]
+    private int? _playRemaining;
+
+    /// <summary>Shape preview with the play orientation, or null to show the raw shape.</summary>
+    [ObservableProperty]
+    private GridData? _playSurface;
+
     private ShapeModel _shape;
     private readonly LocalizationService _loc = LocalizationService.Instance;
 
@@ -55,11 +63,13 @@ public sealed partial class PieceModel : ObservableObject
 
     public int Area => _shape.Area;
 
-    public GridData Surface => _shape.BuildSurface(Palette.All, ColorIndex, 0);
+    public GridData Surface => _playSurface ?? _shape.BuildSurface(Palette.All, ColorIndex, 0);
 
     public Avalonia.Media.IBrush Brush => new Avalonia.Media.SolidColorBrush(Palette.ColorFor(ColorIndex));
 
-    public string CellSummary => string.Format(_loc["piece.summary"], Area, Count);
+    public string CellSummary => PlayRemaining is int remaining
+        ? string.Format(_loc["piece.summaryPlay"], Area, Count, remaining)
+        : string.Format(_loc["piece.summary"], Area, Count);
 
     public PieceModel Clone() =>
         new(Id, Shape.Clone(), Count) { CanRotate = CanRotate, CanFlip = CanFlip };
@@ -71,6 +81,15 @@ public sealed partial class PieceModel : ObservableObject
     }
 
     partial void OnCountChanged(int value) => OnPropertyChanged(nameof(CellSummary));
+
+    /// <summary>Re-raises localized summaries after a language switch.</summary>
+    public void RefreshLocalized() => OnPropertyChanged(nameof(CellSummary));
+
+    partial void OnPlayRemainingChanged(int? value) =>
+        OnPropertyChanged(nameof(CellSummary));
+
+    partial void OnPlaySurfaceChanged(GridData? value) =>
+        OnPropertyChanged(nameof(Surface));
 
     private void OnShapeChanged(object? sender, EventArgs e)
     {

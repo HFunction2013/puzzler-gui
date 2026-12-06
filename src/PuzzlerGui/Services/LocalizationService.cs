@@ -161,6 +161,8 @@ public sealed partial class LocalizationService : ObservableObject
         ["play.undo"] = "Undo move",
         ["play.redo"] = "Redo move",
         ["play.rotate"] = "Rotate piece",
+        ["play.rotated"] = "Piece rotated",
+        ["play.flipped"] = "Piece flipped",
         ["play.flip"] = "Flip piece",
         ["play.random"] = "Random puzzle",
         ["play.started"] = "Play mode started",
@@ -184,6 +186,7 @@ public sealed partial class LocalizationService : ObservableObject
         ["sample.pentominoes6x10"] = "Pentominoes 6×10 (2,339 solutions)",
 
         ["piece.summary"] = "{0} cells × {1}",
+        ["piece.summaryPlay"] = "{0} cells × {1}/{2}",
         ["stat.elapsedSeconds"] = "{0:0.0} s",
         ["stat.secondsSuffix"] = "s",
 
@@ -406,6 +409,8 @@ public sealed partial class LocalizationService : ObservableObject
         ["play.undo"] = "撤销移动",
         ["play.redo"] = "重做移动",
         ["play.rotate"] = "旋转拼块",
+        ["play.rotated"] = "已旋转拼块",
+        ["play.flipped"] = "已翻转拼块",
         ["play.flip"] = "翻转拼块",
         ["play.random"] = "随机拼图",
         ["play.started"] = "已进入游玩模式",
@@ -429,6 +434,7 @@ public sealed partial class LocalizationService : ObservableObject
         ["sample.pentominoes6x10"] = "五格骨牌 6×10（2,339 个解）",
 
         ["piece.summary"] = "{0} 格 × {1}",
+        ["piece.summaryPlay"] = "{0} 格 × {1}/{2}",
         ["stat.elapsedSeconds"] = "{0:0.0} 秒",
         ["stat.secondsSuffix"] = "秒",
 
@@ -651,6 +657,8 @@ public sealed partial class LocalizationService : ObservableObject
         ["play.undo"] = "復原移動",
         ["play.redo"] = "重做移動",
         ["play.rotate"] = "旋轉拼塊",
+        ["play.rotated"] = "已旋轉拼塊",
+        ["play.flipped"] = "已翻轉拼塊",
         ["play.flip"] = "翻轉拼塊",
         ["play.random"] = "隨機拼圖",
         ["play.started"] = "已進入遊玩模式",
@@ -674,6 +682,7 @@ public sealed partial class LocalizationService : ObservableObject
         ["sample.pentominoes6x10"] = "五格骨牌 6×10（2,339 個解）",
 
         ["piece.summary"] = "{0} 格 × {1}",
+        ["piece.summaryPlay"] = "{0} 格 × {1}/{2}",
         ["stat.elapsedSeconds"] = "{0:0.0} 秒",
         ["stat.secondsSuffix"] = "秒",
 
@@ -896,6 +905,8 @@ public sealed partial class LocalizationService : ObservableObject
         ["play.undo"] = "手順を元に戻す",
         ["play.redo"] = "手順をやり直す",
         ["play.rotate"] = "ピースを回転",
+        ["play.rotated"] = "ピースを回転しました",
+        ["play.flipped"] = "ピースを反転しました",
         ["play.flip"] = "ピースを反転",
         ["play.random"] = "ランダム問題",
         ["play.started"] = "プレイモードを開始しました",
@@ -919,6 +930,7 @@ public sealed partial class LocalizationService : ObservableObject
         ["sample.pentominoes6x10"] = "ペントミノ 6×10（解 2,339 件）",
 
         ["piece.summary"] = "{0} マス × {1}",
+        ["piece.summaryPlay"] = "{0} マス × {1}/{2}",
         ["stat.elapsedSeconds"] = "{0:0.0} 秒",
         ["stat.secondsSuffix"] = "秒",
 

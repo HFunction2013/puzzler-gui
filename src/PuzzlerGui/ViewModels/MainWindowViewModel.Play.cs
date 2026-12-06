@@ -9,15 +9,18 @@ namespace PuzzlerGui.ViewModels;
 
 public partial class MainWindowViewModel
 {
+    public const int PlayTabIndex = 2;
+
     private readonly ObservableCollection<PlayTrayItem> _playTray = new();
     private readonly ObservableCollection<PlayPlacement> _playPlacements = new();
     private readonly Stack<PlaySnapshot> _playUndo = new();
     private readonly Stack<PlaySnapshot> _playRedo = new();
     private readonly List<PlayPlacement> _targetPlacements = new();
+    private readonly Dictionary<string, (int Rotation, bool Flipped)> _pendingOrientations = new();
     private DispatcherTimer _playTimer = null!;
     private DateTimeOffset _playStarted;
     private int _playHintCount;
-    private bool _isPlayMode;
+    private bool _playSessionReady;
     private PlayPlacement? _selectedPlayPlacement;
     private GridData? _playBoardSurface;
     private GridData? _playHintSurface;
@@ -28,26 +31,8 @@ public partial class MainWindowViewModel
 
     public ObservableCollection<PlayPlacement> PlayPlacements => _playPlacements;
 
-    public bool IsPlayMode
-    {
-        get => _isPlayMode;
-        private set
-        {
-            if (SetProperty(ref _isPlayMode, value))
-            {
-                OnPropertyChanged(nameof(CanEnterPlay));
-                OnPropertyChanged(nameof(CanUndoPlay));
-                OnPropertyChanged(nameof(CanRedoPlay));
-                EnterPlayCommand.NotifyCanExecuteChanged();
-                ExitPlayCommand.NotifyCanExecuteChanged();
-                ShowHintCommand.NotifyCanExecuteChanged();
-                UndoPlayCommand.NotifyCanExecuteChanged();
-                RedoPlayCommand.NotifyCanExecuteChanged();
-                RotateSelectedPlayCommand.NotifyCanExecuteChanged();
-                FlipSelectedPlayCommand.NotifyCanExecuteChanged();
-            }
-        }
-    }
+    /// <summary>True while the Play tab is active and a session has been prepared.</summary>
+    public bool IsPlayMode => _playSessionReady && SelectedTabIndex == PlayTabIndex;
 
     public PlayPlacement? SelectedPlayPlacement
     {
@@ -80,33 +65,54 @@ public partial class MainWindowViewModel
         private set => SetProperty(ref _playPreviewSurface, value);
     }
 
-    public string PlayElapsedText => string.Format(Loc["stat.elapsedSeconds"], (_playTimer.IsEnabled ? DateTimeOffset.Now - _playStarted : TimeSpan.Zero).TotalSeconds);
+    public string PlayElapsedText => string.Format(
+        Loc["stat.elapsedSeconds"],
+        _playSessionReady ? (DateTimeOffset.Now - _playStarted).TotalSeconds : 0d);
 
     public string PlayHintText => string.Format(Loc["play.hintCount"], _playHintCount);
 
     public string PlayRemainingText =>
         string.Format(Loc["play.remaining"], _playTray.Sum(item => item.Remaining));
 
-    public string PlayStatusText => IsPlayMode ? Loc["play.started"] : Loc["status.ready"];
+    public bool CanUndoPlay => IsPlayMode && _playUndo.Count > 0;
 
-    public bool CanEnterPlay => !_isSolving && !_isPlayMode;
-
-    public bool CanUndoPlay => _isPlayMode && _playUndo.Count > 0;
-
-    public bool CanRedoPlay => _isPlayMode && _playRedo.Count > 0;
+    public bool CanRedoPlay => IsPlayMode && _playRedo.Count > 0;
 
     private void InitializePlay()
     {
-        _playTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _playTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _playTimer.Tick += (_, _) =>
         {
             OnPropertyChanged(nameof(PlayElapsedText));
         };
     }
 
-    [RelayCommand(CanExecute = nameof(CanEnterPlay))]
-    private async Task EnterPlayAsync()
+    /// <summary>Switching to the Play tab prepares a fresh session when needed.</summary>
+    private void OnTabIndexChanged(int value)
     {
+        if (value == PlayTabIndex)
+        {
+            _ = ActivatePlayAsync();
+        }
+        else
+        {
+            _playTimer.Stop();
+            RefreshPieceList();
+        }
+
+        NotifyPlayModeChanged();
+    }
+
+    private async Task ActivatePlayAsync()
+    {
+        if (_playSessionReady)
+        {
+            _playTimer.Start();
+            RefreshPieceList();
+            NotifyPlayModeChanged();
+            return;
+        }
+
         ClearBanner();
         _document.Validate(out var errors, out _);
         if (errors.Count > 0)
@@ -152,20 +158,40 @@ public partial class MainWindowViewModel
             }
         }
 
+        _playSessionReady = true;
         ResetPlayState();
-        IsPlayMode = true;
         _playStarted = DateTimeOffset.Now;
         _playTimer.Start();
+        NotifyPlayModeChanged();
         StatusText = Loc["play.started"];
     }
 
-    [RelayCommand(CanExecute = nameof(IsPlayMode))]
-    private void ExitPlay()
+    /// <summary>Drops the cached session, e.g. after the document was replaced.</summary>
+    private void InvalidatePlaySession()
     {
         _playTimer.Stop();
+        _playSessionReady = false;
         ClearPlayState();
-        IsPlayMode = false;
-        StatusText = Loc["status.ready"];
+        NotifyPlayModeChanged();
+
+        if (SelectedTabIndex == PlayTabIndex)
+        {
+            _ = ActivatePlayAsync();
+        }
+    }
+
+    private void NotifyPlayModeChanged()
+    {
+        OnPropertyChanged(nameof(IsPlayMode));
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(CanRedo));
+        OnPropertyChanged(nameof(CanUndoPlay));
+        OnPropertyChanged(nameof(CanRedoPlay));
+        ShowHintCommand.NotifyCanExecuteChanged();
+        RotateSelectedPlayCommand.NotifyCanExecuteChanged();
+        FlipSelectedPlayCommand.NotifyCanExecuteChanged();
+        UndoCommand.NotifyCanExecuteChanged();
+        RedoCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand(CanExecute = nameof(IsPlayMode))]
@@ -359,8 +385,8 @@ public partial class MainWindowViewModel
         ClearHint();
     }
 
-    [RelayCommand(CanExecute = nameof(CanUndoPlay))]
-    private void UndoPlay()
+    /// <summary>Undoes one play move; the shared Undo command routes here on the Play tab.</summary>
+    internal void UndoPlayMove()
     {
         if (!CanUndoPlay)
         {
@@ -375,8 +401,8 @@ public partial class MainWindowViewModel
         StatusText = Loc["status.undo"];
     }
 
-    [RelayCommand(CanExecute = nameof(CanRedoPlay))]
-    private void RedoPlay()
+    /// <summary>Redoes one play move; the shared Redo command routes here on the Play tab.</summary>
+    internal void RedoPlayMove()
     {
         if (!CanRedoPlay)
         {
@@ -391,79 +417,133 @@ public partial class MainWindowViewModel
         StatusText = Loc["status.redo"];
     }
 
-    [RelayCommand(CanExecute = nameof(CanRotateSelectedPlay))]
+    [RelayCommand(CanExecute = nameof(CanRotatePlayPiece))]
     private void RotateSelectedPlay()
     {
-        if (_selectedPlayPlacement is null)
+        if (_selectedPlayPlacement is { } placed)
+        {
+            RotatePlacedPiece(placed);
+            return;
+        }
+
+        if (SelectedPiece is not { } piece || !CanRotatePiece(piece))
         {
             return;
         }
 
-        var source = FindPiece(_selectedPlayPlacement.PieceTypeId);
-        if (source is null)
-        {
-            return;
-        }
-
-        var nextRotation = (_selectedPlayPlacement.RotationDegrees / 90 + 1) % 4;
-        var anchorRow = _selectedPlayPlacement.Cells.Min(cell => cell.Row);
-        var anchorCol = _selectedPlayPlacement.Cells.Min(cell => cell.Column);
-        var cells = BuildOrientedCells(source.Shape, anchorRow, anchorCol, nextRotation, _selectedPlayPlacement.Flipped);
-        if (!CellsValid(cells) || Overlaps(cells, _selectedPlayPlacement.Id))
-        {
-            return;
-        }
-
-        PushPlaySnapshot();
-        _selectedPlayPlacement.Cells.Clear();
-        foreach (var cell in cells)
-        {
-            _selectedPlayPlacement.Cells.Add(cell);
-        }
-
-        _selectedPlayPlacement.RotationDegrees = nextRotation * 90;
-        ClearHint();
-        RefreshPlaySurfaces();
-        CheckWin();
+        var (rotation, flipped) = GetPendingOrientation(piece.Id);
+        _pendingOrientations[piece.Id] = ((rotation + 1) % 4, flipped);
+        piece.PlaySurface = BuildOrientedSurface(piece);
+        ClearPlayPreview();
+        StatusText = Loc["play.rotated"];
     }
 
-    [RelayCommand(CanExecute = nameof(CanRotateSelectedPlay))]
+    [RelayCommand(CanExecute = nameof(CanFlipPlayPiece))]
     private void FlipSelectedPlay()
     {
-        if (_selectedPlayPlacement is null)
+        if (_selectedPlayPlacement is { } placed)
+        {
+            FlipPlacedPiece(placed);
+            return;
+        }
+
+        if (SelectedPiece is not { } piece || !CanFlipPiece(piece))
         {
             return;
         }
 
-        var source = FindPiece(_selectedPlayPlacement.PieceTypeId);
-        if (source is null)
+        var (rotation, flipped) = GetPendingOrientation(piece.Id);
+        _pendingOrientations[piece.Id] = (rotation, !flipped);
+        piece.PlaySurface = BuildOrientedSurface(piece);
+        ClearPlayPreview();
+        StatusText = Loc["play.flipped"];
+    }
+
+    private void RotatePlacedPiece(PlayPlacement placed)
+    {
+        var source = FindPiece(placed.PieceTypeId);
+        if (source is null || !CanRotatePiece(source))
         {
             return;
         }
 
-        var rotation = _selectedPlayPlacement.RotationDegrees / 90;
-        var anchorRow = _selectedPlayPlacement.Cells.Min(cell => cell.Row);
-        var anchorCol = _selectedPlayPlacement.Cells.Min(cell => cell.Column);
-        var cells = BuildOrientedCells(source.Shape, anchorRow, anchorCol, rotation, !_selectedPlayPlacement.Flipped);
-        if (!CellsValid(cells) || Overlaps(cells, _selectedPlayPlacement.Id))
+        var nextRotation = (placed.RotationDegrees / 90 + 1) % 4;
+        var cells = BuildOrientedCells(
+            source.Shape,
+            placed.Cells.Min(cell => cell.Row),
+            placed.Cells.Min(cell => cell.Column),
+            nextRotation,
+            placed.Flipped);
+        if (!CellsValid(cells) || Overlaps(cells, placed.Id))
         {
             return;
         }
 
         PushPlaySnapshot();
-        _selectedPlayPlacement.Cells.Clear();
-        foreach (var cell in cells)
+        ReplacePlacementCells(placed, cells, nextRotation * 90, placed.Flipped);
+    }
+
+    private void FlipPlacedPiece(PlayPlacement placed)
+    {
+        var source = FindPiece(placed.PieceTypeId);
+        if (source is null || !CanFlipPiece(source))
         {
-            _selectedPlayPlacement.Cells.Add(cell);
+            return;
         }
 
-        _selectedPlayPlacement.Flipped = !_selectedPlayPlacement.Flipped;
+        var cells = BuildOrientedCells(
+            source.Shape,
+            placed.Cells.Min(cell => cell.Row),
+            placed.Cells.Min(cell => cell.Column),
+            placed.RotationDegrees / 90,
+            !placed.Flipped);
+        if (!CellsValid(cells) || Overlaps(cells, placed.Id))
+        {
+            return;
+        }
+
+        PushPlaySnapshot();
+        ReplacePlacementCells(placed, cells, placed.RotationDegrees, !placed.Flipped);
+    }
+
+    private void ReplacePlacementCells(
+        PlayPlacement placed,
+        IReadOnlyList<PlayCell> cells,
+        int rotationDegrees,
+        bool flipped)
+    {
+        placed.Cells.Clear();
+        foreach (var cell in cells)
+        {
+            placed.Cells.Add(cell);
+        }
+
+        placed.RotationDegrees = rotationDegrees;
+        placed.Flipped = flipped;
         ClearHint();
         RefreshPlaySurfaces();
         CheckWin();
     }
 
-    private bool CanRotateSelectedPlay => IsPlayMode && _selectedPlayPlacement is not null;
+    private bool CanRotatePlayPiece =>
+        IsPlayMode &&
+        (_selectedPlayPlacement is { } placed
+            ? FindPiece(placed.PieceTypeId) is { } placedPiece && CanRotatePiece(placedPiece)
+            : SelectedPiece is { } piece && CanRotatePiece(piece));
+
+    private bool CanFlipPlayPiece =>
+        IsPlayMode &&
+        (_selectedPlayPlacement is { } placed
+            ? FindPiece(placed.PieceTypeId) is { } placedPiece && CanFlipPiece(placedPiece)
+            : SelectedPiece is { } piece && CanFlipPiece(piece));
+
+    private bool CanRotatePiece(PieceModel piece) =>
+        piece.CanRotate == TriState.Allow ||
+        (piece.CanRotate == TriState.Inherit && _document.CanRotate);
+
+    private bool CanFlipPiece(PieceModel piece) =>
+        piece.CanFlip == TriState.Allow ||
+        (piece.CanFlip == TriState.Inherit && _document.CanFlip);
 
     [RelayCommand]
     private void GenerateRandomPuzzle() =>
@@ -482,10 +562,29 @@ public partial class MainWindowViewModel
         {
             var groups = PartitionBoard(_document.Board, requestedCount, sizing);
             _document.Pieces.Clear();
-            for (var index = 0; index < groups.Count; index++)
+
+            // Shapes that are identical, rotated (when allowed) or mirrored (when allowed)
+            // share one piece type with a count instead of one type per shape.
+            var classes = new List<(ShapeModel Shape, int Count)>();
+            var byKey = new Dictionary<string, int>();
+            foreach (var group in groups)
             {
-                var shape = ShapeModel.FromCells(groups[index]);
-                var piece = new PieceModel($"piece{index + 1}", shape, 1);
+                var shape = ShapeModel.FromCells(group);
+                var key = CanonicalShapeKey(shape, _document.CanRotate, _document.CanFlip);
+                if (byKey.TryGetValue(key, out var index))
+                {
+                    classes[index] = (classes[index].Shape, classes[index].Count + 1);
+                }
+                else
+                {
+                    byKey[key] = classes.Count;
+                    classes.Add((shape, 1));
+                }
+            }
+
+            for (var index = 0; index < classes.Count; index++)
+            {
+                var piece = new PieceModel($"piece{index + 1}", classes[index].Shape, classes[index].Count);
                 _document.Pieces.Add(piece);
             }
         }
@@ -497,7 +596,42 @@ public partial class MainWindowViewModel
         RefreshDocumentState(markDirty: true);
         ClearReport();
         _baseline = CaptureSnapshot();
+        InvalidatePlaySession();
         StatusText = Loc["play.randomGenerated"];
+    }
+
+    /// <summary>
+    /// Canonical key of a shape under the allowed symmetries; identical keys mean one piece type.
+    /// </summary>
+    internal static string CanonicalShapeKey(ShapeModel shape, bool allowRotate, bool allowFlip)
+    {
+        string? best = null;
+        var flipTurns = allowFlip ? 2 : 1;
+        var rotations = allowRotate ? 4 : 1;
+        for (var flip = 0; flip < flipTurns; flip++)
+        {
+            for (var rotation = 0; rotation < rotations; rotation++)
+            {
+                var key = NormalizedShapeKey(shape, rotation, flip == 1);
+                if (best is null || string.CompareOrdinal(key, best) < 0)
+                {
+                    best = key;
+                }
+            }
+        }
+
+        return best ?? string.Empty;
+    }
+
+    private static string NormalizedShapeKey(ShapeModel shape, int rotation, bool flipped)
+    {
+        var cells = BuildOrientedCells(shape, 0, 0, rotation, flipped);
+        return string.Join(
+            ";",
+            cells
+                .OrderBy(cell => cell.Row)
+                .ThenBy(cell => cell.Column)
+                .Select(cell => $"{cell.Row},{cell.Column}"));
     }
 
     private void PushEditorSnapshot()
@@ -516,6 +650,11 @@ public partial class MainWindowViewModel
         var source = FindPiece(pieceTypeId);
         var trayItem = _playTray.FirstOrDefault(item => item.PieceTypeId == pieceTypeId);
         if (source is null || trayItem is null || trayItem.Remaining <= 0)
+        {
+            return null;
+        }
+
+        if (!AllowsPlacement(pieceTypeId, rotation, flipped))
         {
             return null;
         }
@@ -552,6 +691,11 @@ public partial class MainWindowViewModel
         var existing = _playPlacements.FirstOrDefault(item => item.Id == placementId);
         var source = FindPiece(existing?.PieceTypeId ?? string.Empty);
         if (existing is null || source is null)
+        {
+            return null;
+        }
+
+        if (!AllowsPlacement(existing.PieceTypeId, rotation, flipped))
         {
             return null;
         }
@@ -608,7 +752,7 @@ public partial class MainWindowViewModel
     private PlayPlacement? BuildPreview(string pieceTypeId, string? existingId, int row, int col, int rotation, bool flipped)
     {
         var source = FindPiece(pieceTypeId);
-        if (source is null)
+        if (source is null || !AllowsPlacement(pieceTypeId, rotation, flipped))
         {
             return null;
         }
@@ -664,6 +808,7 @@ public partial class MainWindowViewModel
         PlayPreviewSurface = null;
         _hintTarget = null;
         SelectedPlayPlacement = null;
+        _pendingOrientations.Clear();
         _playHintCount = 0;
         OnPropertyChanged(nameof(PlayHintText));
 
@@ -685,6 +830,8 @@ public partial class MainWindowViewModel
         PlayPreviewSurface = null;
         _hintTarget = null;
         SelectedPlayPlacement = null;
+        _pendingOrientations.Clear();
+        RefreshPieceList();
     }
 
     private void ClearHint()
@@ -705,15 +852,63 @@ public partial class MainWindowViewModel
         OnPropertyChanged(nameof(PlayRemainingText));
         OnPropertyChanged(nameof(CanUndoPlay));
         OnPropertyChanged(nameof(CanRedoPlay));
-        UndoPlayCommand.NotifyCanExecuteChanged();
-        RedoPlayCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(CanRedo));
+        UndoCommand.NotifyCanExecuteChanged();
+        RedoCommand.NotifyCanExecuteChanged();
         CheckWin();
     }
 
     private void RefreshPlaySurfaces()
     {
         PlayBoardSurface = BuildBoardSurface(_playPlacements);
+        RefreshPieceList();
         OnPropertyChanged(nameof(PlayRemainingText));
+    }
+
+    /// <summary>Keeps list summaries and thumbnails in sync with the play session.</summary>
+    private void RefreshPieceList()
+    {
+        foreach (var piece in _document.Pieces)
+        {
+            if (!IsPlayMode)
+            {
+                piece.PlayRemaining = null;
+                piece.PlaySurface = null;
+                continue;
+            }
+
+            var trayItem = _playTray.FirstOrDefault(item => item.PieceTypeId == piece.Id);
+            piece.PlayRemaining = trayItem?.Remaining ?? 0;
+            piece.PlaySurface = BuildOrientedSurface(piece);
+        }
+    }
+
+    internal (int Rotation, bool Flipped) GetPendingOrientation(string pieceTypeId) =>
+        _pendingOrientations.TryGetValue(pieceTypeId, out var value) ? value : (0, false);
+
+    internal bool AllowsPlacement(string pieceTypeId, int rotation, bool flipped)
+    {
+        var piece = FindPiece(pieceTypeId);
+        if (piece is null)
+        {
+            return false;
+        }
+
+        return (rotation == 0 || CanRotatePiece(piece)) && (!flipped || CanFlipPiece(piece));
+    }
+
+    private GridData BuildOrientedSurface(PieceModel piece)
+    {
+        var (rotation, flipped) = GetPendingOrientation(piece.Id);
+        if (rotation == 0 && !flipped)
+        {
+            return piece.Shape.BuildSurface(Palette.All, piece.ColorIndex, 0);
+        }
+
+        var cells = BuildOrientedCells(piece.Shape, 0, 0, rotation, flipped);
+        var oriented = ShapeModel.FromCells(cells.Select(cell => (cell.Row, cell.Column)).ToList());
+        return oriented.BuildSurface(Palette.All, piece.ColorIndex, 0);
     }
 
     private bool CellsValid(IReadOnlyList<PlayCell> cells)
@@ -768,7 +963,9 @@ public partial class MainWindowViewModel
 
         for (var turn = 0; turn < rotation; turn++)
         {
-            var height = shape.Height;
+            // The bounding box swaps each quarter turn, so take the height of the
+            // current coordinates instead of the source shape.
+            var height = coords.Max(cell => cell.Row) + 1;
             coords = coords.Select(cell => (cell.Column, height - 1 - cell.Row)).ToList();
         }
 
@@ -779,27 +976,39 @@ public partial class MainWindowViewModel
             .ToList();
     }
 
-    private static GridData BuildBoardSurface(IEnumerable<PlayPlacement> placements)
+    private GridData BuildBoardSurface(IEnumerable<PlayPlacement> placements)
     {
-        var width = 1;
-        var height = 1;
-        var cells = new int[1];
-        var labels = new[] { string.Empty };
-        var list = placements.ToList();
-        if (list.Count > 0)
+        // Always size to the puzzle board so the play board matches the real shape.
+        var width = Math.Max(_document.Board.Width, 1);
+        var height = Math.Max(_document.Board.Height, 1);
+        var cells = new int[width * height];
+        var labels = new string[width * height];
+
+        // Zero marks a playable but empty cell, negative marks blocked; the overlay
+        // draws both itself so the editor board underneath is not needed.
+        var board = _document.Board;
+        for (var row = 0; row < height; row++)
         {
-            width = list.Max(placement => placement.Cells.Max(cell => cell.Column)) + 1;
-            height = list.Max(placement => placement.Cells.Max(cell => cell.Row)) + 1;
-            cells = new int[width * height];
-            labels = new string[width * height];
-            foreach (var placement in list)
+            for (var col = 0; col < width; col++)
             {
-                foreach (var cell in placement.Cells)
+                var playable = row < board.Height && col < board.Width
+                               && board.Cells[row * board.Width + col] > 0;
+                cells[row * width + col] = playable ? 0 : -1;
+            }
+        }
+
+        foreach (var placement in placements)
+        {
+            foreach (var cell in placement.Cells)
+            {
+                if (cell.Row < 0 || cell.Row >= height || cell.Column < 0 || cell.Column >= width)
                 {
-                    var index = cell.Row * width + cell.Column;
-                    cells[index] = placement.ColorIndex;
-                    labels[index] = placement.ColorIndex.ToString();
+                    continue;
                 }
+
+                var index = cell.Row * width + cell.Column;
+                cells[index] = placement.ColorIndex;
+                labels[index] = placement.ColorIndex.ToString();
             }
         }
 

@@ -144,6 +144,63 @@ public sealed class PlayModeTests : IDisposable
     }
 
     [Fact]
+    public void CanonicalShapeKey_MergesRotationsWhenAllowed()
+    {
+        var horizontal = ShapeModel.FromCells(new[] { (0, 0), (0, 1) });
+        var vertical = ShapeModel.FromCells(new[] { (0, 0), (1, 0) });
+
+        Assert.Equal(
+            MainWindowViewModel.CanonicalShapeKey(horizontal, allowRotate: true, allowFlip: false),
+            MainWindowViewModel.CanonicalShapeKey(vertical, allowRotate: true, allowFlip: false));
+        Assert.NotEqual(
+            MainWindowViewModel.CanonicalShapeKey(horizontal, allowRotate: false, allowFlip: false),
+            MainWindowViewModel.CanonicalShapeKey(vertical, allowRotate: false, allowFlip: false));
+    }
+
+    [Fact]
+    public void CanonicalShapeKey_RespectsFlipRules()
+    {
+        var l = ShapeModel.FromCells(new[] { (0, 0), (1, 0), (1, 1) });
+        var mirrored = ShapeModel.FromCells(new[] { (0, 1), (1, 0), (1, 1) });
+
+        Assert.NotEqual(
+            MainWindowViewModel.CanonicalShapeKey(l, allowRotate: true, allowFlip: false),
+            MainWindowViewModel.CanonicalShapeKey(mirrored, allowRotate: true, allowFlip: false));
+        Assert.Equal(
+            MainWindowViewModel.CanonicalShapeKey(l, allowRotate: true, allowFlip: true),
+            MainWindowViewModel.CanonicalShapeKey(mirrored, allowRotate: true, allowFlip: true));
+    }
+
+    [Fact]
+    public void GenerateRandomPuzzle_MergesSymmetricDuplicates()
+    {
+        var viewModel = new MainWindowViewModel(new AppSettings());
+        viewModel.Document.CanRotate = true;
+        viewModel.Document.CanFlip = false;
+
+        viewModel.GenerateRandomPuzzle(8, RandomPieceSizingModes.Even);
+
+        var piece = Assert.Single(viewModel.Document.Pieces);
+        Assert.Equal(8, piece.Count);
+        Assert.Equal(2, piece.Area);
+    }
+
+    [Fact]
+    public void PieceSummary_ShowsRemainingDuringPlay()
+    {
+        var piece = new PieceModel("piece1", ShapeModel.FromCells(new[] { (0, 0), (0, 1), (1, 0) }), 5);
+        Assert.Contains("3", piece.CellSummary);
+
+        piece.PlayRemaining = 2;
+        Assert.Contains("/", piece.CellSummary);
+        Assert.Contains("5", piece.CellSummary);
+        Assert.Contains("2", piece.CellSummary);
+
+        piece.PlayRemaining = null;
+        Assert.DoesNotContain("/", piece.CellSummary);
+    }
+
+    [Fact]
     public void AppSettings_DefaultsToUnevenSizing()
     {
         var settings = new AppSettings();

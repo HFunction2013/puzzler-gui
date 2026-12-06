@@ -202,8 +202,15 @@ public partial class MainWindowViewModel
             return;
         }
 
-        // Prefer the removal strategy: find the smallest set of wrong pieces to
-        // send back to the tray so the kept pieces can still be completed.
+        // A hint that still fits is never destructive: show it before looking
+        // for pieces that would have to go back to the tray.
+        if (ShowFreeGhostHint())
+        {
+            return;
+        }
+
+        // Nothing fits any more: find the smallest set of wrong pieces to send
+        // back to the tray so the kept pieces can still be completed.
         if (_playPlacements.Count > 0 && PuzzlerNative.IsLockedAvailable)
         {
             var plan = await FindMinimalRemovalAsync(CancellationToken.None).ConfigureAwait(true);
@@ -224,19 +231,66 @@ public partial class MainWindowViewModel
         ShowGhostHint();
     }
 
+    /// <summary>
+    /// Shows the first target placement that still fits on the board and has a
+    /// copy left in the list. Returns false when no target can be placed.
+    /// </summary>
+    private bool ShowFreeGhostHint()
+    {
+        var occupied = new HashSet<(int Row, int Column)>();
+        foreach (var placement in _playPlacements)
+        {
+            foreach (var cell in placement.Cells)
+            {
+                occupied.Add((cell.Row, cell.Column));
+            }
+        }
+
+        foreach (var target in _targetPlacements)
+        {
+            if (_playPlacements.Any(placed =>
+                    placed.PieceTypeId == target.PieceTypeId && placed.Matches(target.Cells)))
+            {
+                continue;
+            }
+
+            var trayItem = _playTray.FirstOrDefault(item => item.PieceTypeId == target.PieceTypeId);
+            if (trayItem is null || trayItem.Remaining <= 0)
+            {
+                continue;
+            }
+
+            if (!target.Cells.All(cell => !occupied.Contains((cell.Row, cell.Column))))
+            {
+                continue;
+            }
+
+            ShowGhostHint(target);
+            return true;
+        }
+
+        return false;
+    }
+
     private void ShowGhostHint()
     {
         var missing = _targetPlacements.FirstOrDefault(target =>
             !_playPlacements.Any(placed =>
-                placed.PieceTypeId == target.PieceTypeId && placed.Matches(target.Cells)));
+                placed.PieceTypeId == target.PieceTypeId && placed.Matches(target.Cells)) &&
+            (_playTray.FirstOrDefault(item => item.PieceTypeId == target.PieceTypeId)?.Remaining ?? 0) > 0);
         if (missing is null)
         {
             PlayHintSurface = null;
             return;
         }
 
-        _hintTarget = missing;
-        PlayHintSurface = BuildBoardSurface(new[] { missing });
+        ShowGhostHint(missing);
+    }
+
+    private void ShowGhostHint(PlayPlacement target)
+    {
+        _hintTarget = target;
+        PlayHintSurface = BuildBoardSurface(new[] { target });
         _playHintCount++;
         OnPropertyChanged(nameof(PlayHintText));
         StatusText = Loc["play.hintShown"];
@@ -249,9 +303,16 @@ public partial class MainWindowViewModel
         var budget = TimeSpan.FromSeconds(1.0);
 
         // Keeping every current piece must already be feasible: nothing to remove.
-        if (await CheckFeasibleAsync(placements, cancellationToken).ConfigureAwait(true))
+        var initial = await CheckFeasibleAsync(placements, cancellationToken).ConfigureAwait(true);
+        if (initial == PuzzlerRunner.Feasibility.Solvable)
         {
             return RemovalPlan.NotNeeded;
+        }
+
+        if (initial == PuzzlerRunner.Feasibility.Unavailable)
+        {
+            // The check could not answer; never delete pieces on a guess.
+            return RemovalPlan.TimedOut;
         }
 
         for (var removalCount = 1; removalCount <= placements.Count; removalCount++)
@@ -266,10 +327,16 @@ public partial class MainWindowViewModel
                 var kept = placements
                     .Where((_, index) => !removed.Contains(index))
                     .ToList();
-                if (await CheckFeasibleAsync(kept, cancellationToken).ConfigureAwait(true))
+                var feasibility = await CheckFeasibleAsync(kept, cancellationToken).ConfigureAwait(true);
+                if (feasibility == PuzzlerRunner.Feasibility.Solvable)
                 {
                     var removeIds = removed.Select(index => placements[index].Id).ToList();
                     return RemovalPlan.Found(removeIds);
+                }
+
+                if (feasibility == PuzzlerRunner.Feasibility.Unavailable)
+                {
+                    return RemovalPlan.TimedOut;
                 }
             }
         }
@@ -277,15 +344,10 @@ public partial class MainWindowViewModel
         return RemovalPlan.TimedOut;
     }
 
-    private async Task<bool> CheckFeasibleAsync(
+    private async Task<PuzzlerRunner.Feasibility> CheckFeasibleAsync(
         IReadOnlyList<PlayPlacement> kept,
-        CancellationToken cancellationToken)
-    {
-        var outcome = await _runner
-            .CheckFeasibilityAsync(_document, kept, cancellationToken)
-            .ConfigureAwait(true);
-        return outcome == PuzzlerRunner.Feasibility.Solvable;
-    }
+        CancellationToken cancellationToken) =>
+        await _runner.CheckFeasibilityAsync(_document, kept, cancellationToken).ConfigureAwait(true);
 
     private void ApplyRemoval(IReadOnlyList<string> removeIds)
     {
@@ -369,17 +431,13 @@ public partial class MainWindowViewModel
         var rotation = target.RotationDegrees / 90;
         var trayItem = _playTray.FirstOrDefault(item => item.PieceTypeId == target.PieceTypeId);
 
-        if (trayItem?.Remaining > 0)
+        // Never move a piece that is already on the board: applying a hint only
+        // adds the next copy, and keeps the ghost when that is not possible.
+        if (trayItem is null ||
+            trayItem.Remaining <= 0 ||
+            PlaceFromTray(target.PieceTypeId, anchorRow, anchorCol, rotation, target.Flipped) is null)
         {
-            PlaceFromTray(target.PieceTypeId, anchorRow, anchorCol, rotation, target.Flipped);
-        }
-        else
-        {
-            var existing = _playPlacements.FirstOrDefault(item => item.PieceTypeId == target.PieceTypeId);
-            if (existing is not null)
-            {
-                MovePlacement(existing.Id, anchorRow, anchorCol, rotation, target.Flipped);
-            }
+            return;
         }
 
         ClearHint();

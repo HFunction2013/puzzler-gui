@@ -52,6 +52,26 @@ public sealed partial class MainWindow : Window
             playBoardCanvas.PointerReleased += OnPlayBoardReleased;
         }
 
+        var pieceList = this.FindControl<ListBox>("PieceListBox");
+        if (pieceList is not null)
+        {
+            pieceList.AddHandler(
+                InputElement.PointerPressedEvent,
+                OnPieceListPressed,
+                RoutingStrategies.Tunnel | RoutingStrategies.Bubble,
+                handledEventsToo: true);
+            pieceList.AddHandler(
+                InputElement.PointerMovedEvent,
+                OnPieceListMoved,
+                RoutingStrategies.Tunnel | RoutingStrategies.Bubble,
+                handledEventsToo: true);
+            pieceList.AddHandler(
+                InputElement.PointerReleasedEvent,
+                OnPieceListReleased,
+                RoutingStrategies.Tunnel | RoutingStrategies.Bubble,
+                handledEventsToo: true);
+        }
+
         var playBoardHost = this.FindControl<Grid>("PlayBoardHost");
         if (playBoardHost is not null)
         {
@@ -594,14 +614,22 @@ public sealed partial class MainWindow : Window
 
     // ---------------------------------------------------------------- play drag
 
-    private void OnPieceItemPressed(object? sender, PointerPressedEventArgs e)
+    // The list is the common ancestor: list items mark the press as handled and
+    // capture the pointer, so handlers inside the item template never see moves.
+    private void OnPieceListPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!ViewModel.IsPlayMode)
+        if (!ViewModel.IsPlayMode || sender is not ListBox list)
         {
             return;
         }
 
-        if (sender is not Control { DataContext: PieceModel piece })
+        if (!e.GetCurrentPoint(list).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        var piece = (e.Source as Control)?.DataContext as PieceModel;
+        if (piece is null)
         {
             return;
         }
@@ -609,11 +637,16 @@ public sealed partial class MainWindow : Window
         ViewModel.SelectedPlayPlacement = null;
         ViewModel.SelectedPiece = piece;
         BeginPlayDrag(e, piece.Id, null);
+        e.Pointer.Capture(list);
     }
 
-    private void OnPieceItemMoved(object? sender, PointerEventArgs e) => TryStartPlayDrag(e);
+    private void OnPieceListMoved(object? sender, PointerEventArgs e) => TryStartPlayDrag(e);
 
-    private void OnPieceItemReleased(object? sender, PointerReleasedEventArgs e) => ResetPlayDrag();
+    private void OnPieceListReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        e.Pointer.Capture(null);
+        ResetPlayDrag();
+    }
 
     private void OnPlayBoardPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -701,6 +734,7 @@ public sealed partial class MainWindow : Window
             trayId is not null ? PlayTrayFormat : PlayPlacementFormat,
             trayId ?? placementId!);
         var effects = trayId is not null ? DragDropEffects.Copy : DragDropEffects.Move;
+        e.Pointer.Capture(null);
         try
         {
             await DragDrop.DoDragDrop(e, data, effects);

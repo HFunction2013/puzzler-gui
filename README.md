@@ -35,9 +35,10 @@ solver, and flip through every distinct tiling without touching a terminal.
   the piece list onto the board, where each entry shows the remaining copies;
   click a placed piece to send it back, rotate or flip the selected piece
   before or after placing it, and undo or redo with the shared Edit commands
-  (the editor and the play board keep separate histories). A hint first tries
-  to clear the smallest set of wrongly placed pieces; if nothing needs removal
-  it shows the next hidden target placement at reduced opacity. A random
+  (the editor and the play board keep separate histories). A hint shows the
+  next target placement at reduced opacity while it still fits, and only when
+  nothing fits does it offer to send the smallest set of wrongly placed pieces
+  back to the list. A random
   connected-partition generator creates a fresh puzzle for the current board,
   choosing between strictly equal, as-even-as-possible and mixed piece sizes,
   and merges shapes that are identical, rotated or mirrored under the puzzle's

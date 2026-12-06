@@ -472,19 +472,35 @@ public sealed partial class MainWindow : Window
             ViewModel.Document.Pieces.Sum(piece => piece.Count),
             1,
             maxCount);
-        var count = await new PromptDialog(
+        var sizingOptions = new List<PromptOption>
+        {
+            new(RandomPieceSizingModes.Even, Loc["random.sizingEven"]),
+            new(RandomPieceSizingModes.Balanced, Loc["random.sizingBalanced"]),
+            new(RandomPieceSizingModes.Uneven, Loc["random.sizingUneven"]),
+        };
+        var result = await new PromptDialog(
             Loc["random.promptTitle"],
             Loc["random.promptMessage"],
             Loc["random.countLabel"],
             1,
             maxCount,
-            defaultValue).ShowDialog(this);
-        if (count is not int value)
+            defaultValue,
+            Loc["random.sizingLabel"],
+            sizingOptions,
+            RandomPieceSizingModes.Normalize(ViewModel.Settings.RandomPieceSizing)).ShowDialog(this);
+        if (result is null)
         {
             return;
         }
 
-        ViewModel.GenerateRandomPuzzle(value);
+        var sizing = RandomPieceSizingModes.Normalize(result.OptionKey);
+        if (ViewModel.Settings.RandomPieceSizing != sizing)
+        {
+            ViewModel.Settings.RandomPieceSizing = sizing;
+            SettingsStore.Save(ViewModel.Settings);
+        }
+
+        ViewModel.GenerateRandomPuzzle(result.Value, sizing);
     }
 
     private void OnExitClick(object? sender, RoutedEventArgs e) => Close();

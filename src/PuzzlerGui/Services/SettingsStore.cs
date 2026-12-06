@@ -18,6 +18,26 @@ public sealed class AppSettings
     /// <summary>"en", "zh-CN", "zh-TW" or "ja". Empty follows the system locale.</summary>
     [JsonPropertyName("language")]
     public string Language { get; set; } = string.Empty;
+
+    /// <summary>"even", "balanced" or "uneven": how random puzzles split pieces by size.</summary>
+    [JsonPropertyName("randomPieceSizing")]
+    public string RandomPieceSizing { get; set; } = RandomPieceSizingModes.Uneven;
+}
+
+/// <summary>Supported piece-size modes for random puzzle generation.</summary>
+public static class RandomPieceSizingModes
+{
+    public const string Even = "even";
+    public const string Balanced = "balanced";
+    public const string Uneven = "uneven";
+
+    /// <summary>Returns the given mode if known, otherwise <see cref="Uneven"/>.</summary>
+    public static string Normalize(string? mode) => mode switch
+    {
+        Even => Even,
+        Balanced => Balanced,
+        _ => Uneven,
+    };
 }
 
 public static class SettingsStore

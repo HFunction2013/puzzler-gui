@@ -36,7 +36,8 @@ solver, and flip through every distinct tiling without touching a terminal.
   of wrongly placed pieces; if nothing needs removal it shows the next hidden
   target placement at reduced opacity. The status bar tracks elapsed time and
   hint count. A random connected-partition generator creates a fresh puzzle
-  for the current board.
+  for the current board, choosing between strictly equal, as-even-as-possible
+  and mixed piece sizes; the last choice is remembered in the settings file.
 - **Desktop conveniences** — open files by drag and drop or from the command
   line, recent files, Ctrl+N/O/S and Ctrl+Shift+S shortcuts, F5 to solve, Esc to
   cancel, an unsaved-changes prompt for window close and platform logout or

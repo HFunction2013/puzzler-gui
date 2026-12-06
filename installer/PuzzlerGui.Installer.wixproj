@@ -1,7 +1,7 @@
 <Project Sdk="WixToolset.Sdk/6.0.2">
 
   <PropertyGroup>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Platform>x64</Platform>
     <OutputName>puzzler-gui-$(Version)-win-x64</OutputName>
     <PublishDir>../publish</PublishDir>

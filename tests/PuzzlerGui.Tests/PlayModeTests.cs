@@ -1,3 +1,4 @@
+using PuzzlerGui.Models;
 using PuzzlerGui.Services;
 using PuzzlerGui.ViewModels;
 
@@ -48,6 +49,81 @@ public sealed class PlayModeTests : IDisposable
         Assert.Equal(new[] { 2, 3 }, pairs[^1]);
         Assert.Single(MainWindowViewModel.Combinations(3, 0));
         Assert.Empty(MainWindowViewModel.Combinations(3, 4));
+    }
+
+    [Fact]
+    public void BuildSizeTargets_Even_UsesEqualPiecesAndOneLeftover()
+    {
+        Assert.Equal(new[] { 4, 4, 4, 4 }, MainWindowViewModel.BuildSizeTargets(16, 4, RandomPieceSizingModes.Even));
+        Assert.Equal(
+            new[] { 3, 3, 3, 3, 2 },
+            MainWindowViewModel.BuildSizeTargets(14, 4, RandomPieceSizingModes.Even));        Assert.Null(MainWindowViewModel.BuildSizeTargets(16, 4, RandomPieceSizingModes.Uneven));
+    }
+
+    [Fact]
+    public void BuildSizeTargets_Balanced_DiffersByAtMostOne()
+    {
+        var targets = MainWindowViewModel.BuildSizeTargets(16, 3, RandomPieceSizingModes.Balanced)!;
+        Assert.Equal(16, targets.Sum());
+        Assert.Equal(3, targets.Count);
+        Assert.True(targets.Max() - targets.Min() <= 1);
+        Assert.Equal(2, targets.Count(target => target == 6));
+    }
+
+    [Fact]
+    public void BuildSizeTargets_UnknownModeFallsBackToUneven()
+    {
+        Assert.Null(MainWindowViewModel.BuildSizeTargets(10, 2, "bogus"));
+    }
+
+    [Theory]
+    [InlineData(RandomPieceSizingModes.Even, 4)]
+    [InlineData(RandomPieceSizingModes.Balanced, 4)]
+    [InlineData(RandomPieceSizingModes.Uneven, 4)]
+    public void PartitionBoard_AlwaysCoversBoardWithConnectedPieces(string sizing, int groupCount)
+    {
+        var board = BoardModel.Rectangle(4, 4);
+        for (var attempt = 0; attempt < 50; attempt++)
+        {
+            var groups = MainWindowViewModel.PartitionBoard(board, groupCount, sizing);
+            Assert.All(groups, group => Assert.NotEmpty(group));
+            var covered = groups.SelectMany(group => group).ToList();
+            Assert.Equal(16, covered.Count);
+            Assert.Equal(16, covered.Distinct().Count());
+            Assert.All(groups, group => Assert.True(ShapeModel.FromCells(group).IsConnected()));
+
+            if (sizing == RandomPieceSizingModes.Even)
+            {
+                Assert.Equal(4, groups.Count);
+                Assert.All(groups, group => Assert.Equal(4, group.Count));
+            }
+            else if (sizing == RandomPieceSizingModes.Balanced)
+            {
+                Assert.Equal(4, groups.Count);
+                Assert.Equal(4, groups.Max(group => group.Count));
+            }
+        }
+    }
+
+    [Fact]
+    public void GenerateRandomPuzzle_WithSizing_KeepsDocumentConsistent()
+    {
+        var viewModel = new MainWindowViewModel(new AppSettings());
+
+        viewModel.GenerateRandomPuzzle(4, RandomPieceSizingModes.Balanced);
+
+        Assert.Equal(4, viewModel.Document.Pieces.Count);
+        Assert.Equal(16, viewModel.Document.TotalPieceCells);
+        Assert.All(viewModel.Document.Pieces, piece => Assert.Equal(4, piece.Area));
+    }
+
+    [Fact]
+    public void AppSettings_DefaultsToUnevenSizing()
+    {
+        var settings = new AppSettings();
+        Assert.Equal(RandomPieceSizingModes.Uneven, settings.RandomPieceSizing);
+        Assert.Equal(RandomPieceSizingModes.Balanced, RandomPieceSizingModes.Normalize("balanced"));
+        Assert.Equal(RandomPieceSizingModes.Uneven, RandomPieceSizingModes.Normalize("nope"));
     }
 
     public void Dispose()

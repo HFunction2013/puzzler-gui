@@ -467,9 +467,12 @@ public partial class MainWindowViewModel
 
     [RelayCommand]
     private void GenerateRandomPuzzle() =>
-        GenerateRandomPuzzle(_document.Pieces.Sum(piece => piece.Count));
+        GenerateRandomPuzzle(_document.Pieces.Sum(piece => piece.Count), Settings.RandomPieceSizing);
 
-    public void GenerateRandomPuzzle(int requestedCount)
+    public void GenerateRandomPuzzle(int requestedCount) =>
+        GenerateRandomPuzzle(requestedCount, Settings.RandomPieceSizing);
+
+    public void GenerateRandomPuzzle(int requestedCount, string sizing)
     {
         requestedCount = Math.Clamp(requestedCount, 1, _document.Board.PlayableCells);
 
@@ -477,7 +480,7 @@ public partial class MainWindowViewModel
         _suppressDocumentEvents = true;
         try
         {
-            var groups = PartitionBoard(_document.Board, requestedCount);
+            var groups = PartitionBoard(_document.Board, requestedCount, sizing);
             _document.Pieces.Clear();
             for (var index = 0; index < groups.Count; index++)
             {
@@ -861,7 +864,7 @@ public partial class MainWindowViewModel
     private PieceModel? FindPiece(string id) =>
         _document.Pieces.FirstOrDefault(piece => piece.Id == id);
 
-    private static List<List<(int Row, int Column)>> PartitionBoard(BoardModel board, int groupCount)
+    internal static List<List<(int Row, int Column)>> PartitionBoard(BoardModel board, int groupCount, string sizing)
     {
         var playable = new List<(int Row, int Column)>();
         for (var row = 0; row < board.Height; row++)
@@ -875,40 +878,458 @@ public partial class MainWindowViewModel
             }
         }
 
-        var playableArray = playable.ToArray();
-        Random.Shared.Shuffle(playableArray);
-        playable = playableArray.ToList();
+        var shuffled = playable.ToArray();
+        Random.Shared.Shuffle(shuffled);
+        groupCount = Math.Clamp(groupCount, 1, shuffled.Length);
+
+        var targets = BuildSizeTargets(shuffled.Length, groupCount, sizing);
+        return targets is null
+            ? GrowUneven(shuffled, groupCount)
+            : GrowToTargetSizes(shuffled, targets);
+    }
+
+    /// <summary>
+    /// Computes the exact piece sizes to aim for, or null when sizes are left unconstrained.
+    /// </summary>
+    internal static List<int>? BuildSizeTargets(int cellCount, int groupCount, string sizing)
+    {
+        switch (RandomPieceSizingModes.Normalize(sizing))
+        {
+            case RandomPieceSizingModes.Even:
+                var evenSize = cellCount / groupCount;
+                var evenTargets = Enumerable.Repeat(evenSize, groupCount).ToList();
+                var leftover = cellCount - (evenSize * groupCount);
+                if (leftover > 0)
+                {
+                    // The board does not divide evenly; the remainder becomes one smaller piece.
+                    evenTargets.Add(leftover);
+                }
+
+                return evenTargets;
+            case RandomPieceSizingModes.Balanced:
+                var small = cellCount / groupCount;
+                var largerCount = cellCount % groupCount;
+                var balancedTargets = new List<int>(groupCount);
+                for (var i = 0; i < groupCount; i++)
+                {
+                    balancedTargets.Add(i < largerCount ? small + 1 : small);
+                }
+
+                return balancedTargets.Where(target => target > 0).ToList();
+            default:
+                return null;
+        }
+    }
+
+    private static List<List<(int Row, int Column)>> GrowUneven(
+        (int Row, int Column)[] playable,
+        int groupCount)
+    {
         var groups = playable.Take(groupCount).Select(cell => new List<(int Row, int Column)> { cell }).ToList();
         var assigned = new HashSet<(int Row, int Column)>(groups.SelectMany(group => group));
-        var remaining = playable.Skip(groupCount).ToList();
+        var remaining = playable.Skip(groupCount).ToHashSet();
 
         while (remaining.Count > 0)
         {
-            var group = groups[Random.Shared.Next(groups.Count)];
-            var candidates = new List<(int Row, int Column)>();
-            foreach (var cell in group)
+            var growable = new List<(List<(int Row, int Column)> Group, List<(int Row, int Column)> Candidates)>();
+            foreach (var group in groups)
             {
-                foreach (var neighbor in Neighbors(cell.Row, cell.Column))
+                var candidates = Frontier(group, assigned, remaining);
+                if (candidates.Count > 0)
                 {
-                    if (!assigned.Contains(neighbor) && remaining.Contains(neighbor))
-                    {
-                        candidates.Add(neighbor);
-                    }
+                    growable.Add((group, candidates));
                 }
             }
 
-            if (candidates.Count == 0)
+            if (growable.Count == 0)
             {
-                continue;
+                // Only possible when the playable area is disconnected.
+                break;
             }
 
-            var picked = candidates[Random.Shared.Next(candidates.Count)];
-            group.Add(picked);
+            var chosen = growable[Random.Shared.Next(growable.Count)];
+            var picked = chosen.Candidates[Random.Shared.Next(chosen.Candidates.Count)];
+            chosen.Group.Add(picked);
             assigned.Add(picked);
             remaining.Remove(picked);
         }
 
         return groups;
+    }
+
+    private const int SizingAttempts = 8;
+    private const int SizingRepairPasses = 200;
+    private const int SizingChainDepth = 4;
+
+    /// <summary>
+    /// Builds a connected partition whose piece sizes match <paramref name="targets"/> whenever
+    /// reachable, retrying with fresh starting territories and repairing sizes through boundary moves.
+    /// </summary>
+    private static List<List<(int Row, int Column)>> GrowToTargetSizes(
+        (int Row, int Column)[] playable,
+        List<int> targets)
+    {
+        List<List<(int Row, int Column)>>? best = null;
+        var bestDeviation = int.MaxValue;
+
+        for (var attempt = 0; attempt < SizingAttempts; attempt++)
+        {
+            var groups = BuildTerritories(playable, targets.Count);
+            RepairSizes(groups, targets);
+            var deviation = MeasureDeviation(groups, targets);
+            if (deviation == 0)
+            {
+                return groups;
+            }
+
+            if (deviation < bestDeviation)
+            {
+                bestDeviation = deviation;
+                best = groups;
+            }
+        }
+
+        return best ?? BuildTerritories(playable, targets.Count);
+    }
+
+    /// <summary>Assigns every cell to the neighbouring territory that is currently smallest.</summary>
+    private static List<List<(int Row, int Column)>> BuildTerritories(
+        (int Row, int Column)[] playable,
+        int count)
+    {
+        var domain = playable.ToHashSet();
+        var groups = new List<List<(int Row, int Column)>>(count);
+        var frontier = new List<HashSet<(int Row, int Column)>>(count);
+        var unassigned = new HashSet<(int Row, int Column)>(domain);
+
+        for (var index = 0; index < count; index++)
+        {
+            var seed = playable[index];
+            groups.Add(new List<(int Row, int Column)> { seed });
+            frontier.Add(new HashSet<(int Row, int Column)>());
+            unassigned.Remove(seed);
+            foreach (var neighbor in Neighbors(seed.Row, seed.Column))
+            {
+                if (domain.Contains(neighbor) && unassigned.Contains(neighbor))
+                {
+                    frontier[index].Add(neighbor);
+                }
+            }
+        }
+
+        while (unassigned.Count > 0)
+        {
+            var chosen = -1;
+            var smallest = int.MaxValue;
+            var start = Random.Shared.Next(count);
+            for (var step = 0; step < count; step++)
+            {
+                var index = (start + step) % count;
+                if (!frontier[index].Any(unassigned.Contains))
+                {
+                    continue;
+                }
+
+                if (groups[index].Count < smallest)
+                {
+                    smallest = groups[index].Count;
+                    chosen = index;
+                }
+            }
+
+            if (chosen < 0)
+            {
+                break;
+            }
+
+            var options = frontier[chosen].Where(unassigned.Contains).ToList();
+            var picked = options[Random.Shared.Next(options.Count)];
+            groups[chosen].Add(picked);
+            unassigned.Remove(picked);
+            frontier[chosen].Remove(picked);
+            foreach (var neighbor in Neighbors(picked.Row, picked.Column))
+            {
+                if (unassigned.Contains(neighbor))
+                {
+                    frontier[chosen].Add(neighbor);
+                }
+            }
+        }
+
+        // Only a disconnected playable area can leave cells behind; give them to a neighbour.
+        foreach (var cell in unassigned)
+        {
+            var attached = -1;
+            for (var index = 0; index < groups.Count; index++)
+            {
+                if (groups[index].Any(member => Neighbors(member.Row, member.Column).Contains(cell)) &&
+                    (attached < 0 || groups[index].Count < groups[attached].Count))
+                {
+                    attached = index;
+                }
+            }
+
+            if (attached >= 0)
+            {
+                groups[attached].Add(cell);
+            }
+            else
+            {
+                groups.Add(new List<(int Row, int Column)> { cell });
+            }
+        }
+
+        return groups;
+    }
+
+    private static void RepairSizes(List<List<(int Row, int Column)>> groups, List<int> targets)
+    {
+        if (groups.Count != targets.Count)
+        {
+            return;
+        }
+
+        var sets = groups.Select(group => group.ToHashSet()).ToList();
+        for (var pass = 0; pass < SizingRepairPasses; pass++)
+        {
+            var over = Enumerable.Range(0, groups.Count)
+                .Where(index => sets[index].Count > targets[index])
+                .OrderBy(_ => Random.Shared.Next())
+                .ToList();
+            var under = Enumerable.Range(0, groups.Count)
+                .Where(index => sets[index].Count < targets[index])
+                .OrderBy(_ => Random.Shared.Next())
+                .ToList();
+            if (over.Count == 0 || under.Count == 0)
+            {
+                return;
+            }
+
+            var adjacency = BuildGroupAdjacency(sets);
+            var moved = false;
+            foreach (var from in over)
+            {
+                foreach (var to in under)
+                {
+                    if (sets[to].Count >= targets[to])
+                    {
+                        continue;
+                    }
+
+                    if (TryChainMove(groups, sets, adjacency, from, to))
+                    {
+                        moved = true;
+                        break;
+                    }
+                }
+
+                if (moved)
+                {
+                    break;
+                }
+            }
+
+            if (!moved)
+            {
+                return;
+            }
+        }
+    }
+
+    private static Dictionary<int, HashSet<int>> BuildGroupAdjacency(List<HashSet<(int Row, int Column)>> sets)
+    {
+        var owners = new Dictionary<(int Row, int Column), int>();
+        for (var index = 0; index < sets.Count; index++)
+        {
+            foreach (var cell in sets[index])
+            {
+                owners[cell] = index;
+            }
+        }
+
+        var adjacency = new Dictionary<int, HashSet<int>>();
+        for (var index = 0; index < sets.Count; index++)
+        {
+            var links = new HashSet<int>();
+            foreach (var cell in sets[index])
+            {
+                foreach (var neighbor in Neighbors(cell.Row, cell.Column))
+                {
+                    if (owners.TryGetValue(neighbor, out var owner) && owner != index)
+                    {
+                        links.Add(owner);
+                    }
+                }
+            }
+
+            adjacency[index] = links;
+        }
+
+        return adjacency;
+    }
+
+    /// <summary>
+    /// Moves one boundary cell from a too-large piece to a too-small one, hopping through
+    /// neighbouring pieces when they are not adjacent.
+    /// </summary>
+    private static bool TryChainMove(
+        List<List<(int Row, int Column)>> groups,
+        List<HashSet<(int Row, int Column)>> sets,
+        Dictionary<int, HashSet<int>> adjacency,
+        int from,
+        int to)
+    {
+        var previous = new Dictionary<int, int> { [from] = -1 };
+        var queue = new Queue<(int Group, int Depth)>();
+        queue.Enqueue((from, 0));
+        var reached = false;
+        while (queue.Count > 0)
+        {
+            var (group, depth) = queue.Dequeue();
+            if (group == to)
+            {
+                reached = true;
+                break;
+            }
+
+            if (depth >= SizingChainDepth)
+            {
+                continue;
+            }
+
+            foreach (var next in adjacency[group])
+            {
+                if (previous.ContainsKey(next))
+                {
+                    continue;
+                }
+
+                previous[next] = group;
+                queue.Enqueue((next, depth + 1));
+            }
+        }
+
+        if (!reached)
+        {
+            return false;
+        }
+
+        var path = new List<int>();
+        for (var current = to; current >= 0; current = previous[current])
+        {
+            path.Add(current);
+        }
+
+        path.Reverse();
+
+        var applied = new List<(int From, int To, (int Row, int Column) Cell)>();
+        for (var step = 0; step + 1 < path.Count; step++)
+        {
+            var source = path[step];
+            var destination = path[step + 1];
+            var candidates = groups[source]
+                .Where(cell => Neighbors(cell.Row, cell.Column).Any(sets[destination].Contains))
+                .OrderBy(_ => Random.Shared.Next())
+                .ToList();
+
+            var moved = false;
+            foreach (var cell in candidates)
+            {
+                if (!CanRemove(sets[source], cell))
+                {
+                    continue;
+                }
+
+                groups[source].Remove(cell);
+                sets[source].Remove(cell);
+                groups[destination].Add(cell);
+                sets[destination].Add(cell);
+                applied.Add((source, destination, cell));
+                moved = true;
+                break;
+            }
+
+            if (!moved)
+            {
+                for (var undo = applied.Count - 1; undo >= 0; undo--)
+                {
+                    var (stepFrom, stepTo, stepCell) = applied[undo];
+                    groups[stepTo].Remove(stepCell);
+                    sets[stepTo].Remove(stepCell);
+                    groups[stepFrom].Add(stepCell);
+                    sets[stepFrom].Add(stepCell);
+                }
+
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>True when removing the cell keeps the remaining cells connected.</summary>
+    private static bool CanRemove(HashSet<(int Row, int Column)> set, (int Row, int Column) cell)
+    {
+        if (set.Count <= 1)
+        {
+            return false;
+        }
+
+        var start = set.First(candidate => candidate != cell);
+        var seen = new HashSet<(int Row, int Column)> { start };
+        var stack = new Stack<(int Row, int Column)>();
+        stack.Push(start);
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            foreach (var neighbor in Neighbors(current.Row, current.Column))
+            {
+                if (neighbor != cell && set.Contains(neighbor) && seen.Add(neighbor))
+                {
+                    stack.Push(neighbor);
+                }
+            }
+        }
+
+        return seen.Count == set.Count - 1;
+    }
+
+    private static int MeasureDeviation(List<List<(int Row, int Column)>> groups, List<int> targets)
+    {
+        if (groups.Count != targets.Count)
+        {
+            return int.MaxValue;
+        }
+
+        var sizes = groups.Select(group => group.Count).OrderBy(size => size).ToList();
+        var wanted = targets.OrderBy(size => size).ToList();
+        var deviation = 0;
+        for (var index = 0; index < sizes.Count; index++)
+        {
+            deviation += Math.Abs(sizes[index] - wanted[index]);
+        }
+
+        return deviation;
+    }
+
+    private static List<(int Row, int Column)> Frontier(
+        List<(int Row, int Column)> group,
+        HashSet<(int Row, int Column)> assigned,
+        HashSet<(int Row, int Column)> remaining)
+    {
+        var candidates = new List<(int Row, int Column)>();
+        foreach (var cell in group)
+        {
+            foreach (var neighbor in Neighbors(cell.Row, cell.Column))
+            {
+                if (!assigned.Contains(neighbor) && remaining.Contains(neighbor))
+                {
+                    candidates.Add(neighbor);
+                }
+            }
+        }
+
+        return candidates;
     }
 
     private static IEnumerable<(int Row, int Column)> Neighbors(int row, int col)

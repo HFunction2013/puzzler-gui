@@ -21,7 +21,8 @@ public sealed class PlayModeTests : IDisposable
 
         viewModel.GenerateRandomPuzzleCommand.Execute(null);
 
-        Assert.Equal(8, viewModel.Document.Pieces.Count);
+        // Symmetric shapes collapse into one type, so only the copy total is fixed.
+        Assert.Equal(8, viewModel.Document.Pieces.Sum(piece => piece.Count));
         Assert.Equal(16, viewModel.Document.TotalPieceCells);
         Assert.All(viewModel.Document.Pieces, piece => Assert.True(piece.Shape.IsConnected()));
     }
@@ -138,9 +139,68 @@ public sealed class PlayModeTests : IDisposable
 
         viewModel.GenerateRandomPuzzle(4, RandomPieceSizingModes.Balanced);
 
-        Assert.Equal(4, viewModel.Document.Pieces.Count);
+        // Congruent tetrominoes merge, so only the copy total and sizes are fixed.
+        Assert.Equal(4, viewModel.Document.Pieces.Sum(piece => piece.Count));
         Assert.Equal(16, viewModel.Document.TotalPieceCells);
         Assert.All(viewModel.Document.Pieces, piece => Assert.Equal(4, piece.Area));
+    }
+
+    [Fact]
+    public void CanonicalShapeKey_MergesRotationsWhenAllowed()
+    {
+        var horizontal = ShapeModel.FromCells(new[] { (0, 0), (0, 1) });
+        var vertical = ShapeModel.FromCells(new[] { (0, 0), (1, 0) });
+
+        Assert.Equal(
+            MainWindowViewModel.CanonicalShapeKey(horizontal, allowRotate: true, allowFlip: false),
+            MainWindowViewModel.CanonicalShapeKey(vertical, allowRotate: true, allowFlip: false));
+        Assert.NotEqual(
+            MainWindowViewModel.CanonicalShapeKey(horizontal, allowRotate: false, allowFlip: false),
+            MainWindowViewModel.CanonicalShapeKey(vertical, allowRotate: false, allowFlip: false));
+    }
+
+    [Fact]
+    public void CanonicalShapeKey_RespectsFlipRules()
+    {
+        // The L tetromino is chiral; the L triomino is not, so it cannot test flips.
+        var l = ShapeModel.FromCells(new[] { (0, 0), (1, 0), (2, 0), (2, 1) });
+        var mirrored = ShapeModel.FromCells(new[] { (0, 1), (1, 1), (2, 1), (2, 0) });
+
+        Assert.NotEqual(
+            MainWindowViewModel.CanonicalShapeKey(l, allowRotate: true, allowFlip: false),
+            MainWindowViewModel.CanonicalShapeKey(mirrored, allowRotate: true, allowFlip: false));
+        Assert.Equal(
+            MainWindowViewModel.CanonicalShapeKey(l, allowRotate: true, allowFlip: true),
+            MainWindowViewModel.CanonicalShapeKey(mirrored, allowRotate: true, allowFlip: true));
+    }
+
+    [Fact]
+    public void GenerateRandomPuzzle_MergesSymmetricDuplicates()
+    {
+        var viewModel = new MainWindowViewModel(new AppSettings());
+        viewModel.Document.CanRotate = true;
+        viewModel.Document.CanFlip = false;
+
+        viewModel.GenerateRandomPuzzle(8, RandomPieceSizingModes.Even);
+
+        var piece = Assert.Single(viewModel.Document.Pieces);
+        Assert.Equal(8, piece.Count);
+        Assert.Equal(2, piece.Area);
+    }
+
+    [Fact]
+    public void PieceSummary_ShowsRemainingDuringPlay()
+    {
+        var piece = new PieceModel("piece1", ShapeModel.FromCells(new[] { (0, 0), (0, 1), (1, 0) }), 5);
+        Assert.Contains("3", piece.CellSummary);
+
+        piece.PlayRemaining = 2;
+        Assert.Contains("/", piece.CellSummary);
+        Assert.Contains("5", piece.CellSummary);
+        Assert.Contains("2", piece.CellSummary);
+
+        piece.PlayRemaining = null;
+        Assert.DoesNotContain("/", piece.CellSummary);
     }
 
     [Fact]

@@ -11,7 +11,10 @@
            Scope="perMachine"
            Compressed="true">
 
-    <MajorUpgrade DowngradeErrorMessage="A newer version of puzzler-gui is already installed." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of puzzler-gui is already installed."
+                  AllowSameVersionUpgrades="yes"
+                  MigrateFeatures="yes"
+                  Schedule="afterInstallExecute" />
     <Media Id="1" EmbedCab="yes" Cabinet="app.cab" />
 
     <ui:WixUI Id="WixUI_Mondo" InstallDirectory="INSTALLFOLDER" />

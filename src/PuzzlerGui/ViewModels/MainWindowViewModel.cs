@@ -107,6 +107,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
             OnPropertyChanged(nameof(MultiplicityText));
             OnPropertyChanged(nameof(ElapsedText));
             ReloadTriStateOptions();
+            foreach (var piece in _document.Pieces)
+            {
+                piece.RefreshLocalized();
+            }
+
+            OnPropertyChanged(nameof(PlayElapsedText));
+            OnPropertyChanged(nameof(PlayHintText));
+            OnPropertyChanged(nameof(PlayRemainingText));
             RefreshLocalizedStatus();
             RefreshValidation();
             UpdateSolutionView();
@@ -324,9 +332,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public string WindowTitle => $"puzzler-gui — {CurrentFileName}{(_isDirty ? " *" : string.Empty)}";
 
-    public bool CanUndo => _undoStack.Count > 0 && !_isSolving;
+    public bool CanUndo => !_isSolving && (IsPlayMode ? _playUndo.Count > 0 : _undoStack.Count > 0);
 
-    public bool CanRedo => _redoStack.Count > 0 && !_isSolving;
+    public bool CanRedo => !_isSolving && (IsPlayMode ? _playRedo.Count > 0 : _redoStack.Count > 0);
 
     public bool IsSolving
     {
@@ -510,7 +518,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public int SelectedTabIndex
     {
         get => _selectedTabIndex;
-        set => SetProperty(ref _selectedTabIndex, value);
+        set
+        {
+            if (SetProperty(ref _selectedTabIndex, value))
+            {
+                OnTabIndexChanged(value);
+            }
+        }
     }
 
     public decimal? LimitSolutions
@@ -695,6 +709,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
             return;
         }
 
+        if (IsPlayMode)
+        {
+            UndoPlayMove();
+            return;
+        }
+
         var current = CaptureSnapshot();
         var previous = _undoStack.Pop();
         _redoStack.Push(current);
@@ -707,6 +727,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (!CanRedo)
         {
+            return;
+        }
+
+        if (IsPlayMode)
+        {
+            RedoPlayMove();
             return;
         }
 
@@ -1030,6 +1056,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _redoStack.Clear();
         _baseline = CaptureSnapshot();
         UpdateCommandStates();
+        InvalidatePlaySession();
     }
 
     private void OnDocumentChanged(object? sender, EventArgs e)
@@ -1078,6 +1105,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(BoardWidthValue));
         OnPropertyChanged(nameof(BoardHeightValue));
         UpdateCommandStates();
+        InvalidatePlaySession();
     }
 
     private void PersistRecovery()

@@ -43,6 +43,12 @@ public sealed class GridCanvas : Control
     public static readonly StyledProperty<double> MaxCellSizeProperty =
         AvaloniaProperty.Register<GridCanvas, double>(nameof(MaxCellSize), 48.0);
 
+    public static readonly StyledProperty<bool> ShowBlockedProperty =
+        AvaloniaProperty.Register<GridCanvas, bool>(nameof(ShowBlocked), true);
+
+    public static readonly StyledProperty<bool> ShowEmptyCellsProperty =
+        AvaloniaProperty.Register<GridCanvas, bool>(nameof(ShowEmptyCells));
+
     private const double Padding = 12.0;
     private const double MinCellSize = 2.0;
 
@@ -55,7 +61,13 @@ public sealed class GridCanvas : Control
 
     static GridCanvas()
     {
-        AffectsRender<GridCanvas>(DataProperty, IsEditableProperty, ShowLabelsProperty, MaxCellSizeProperty);
+        AffectsRender<GridCanvas>(
+            DataProperty,
+            IsEditableProperty,
+            ShowLabelsProperty,
+            MaxCellSizeProperty,
+            ShowBlockedProperty,
+            ShowEmptyCellsProperty);
         AffectsMeasure<GridCanvas>(DataProperty, MaxCellSizeProperty);
     }
 
@@ -89,6 +101,23 @@ public sealed class GridCanvas : Control
     {
         get => GetValue(MaxCellSizeProperty);
         set => SetValue(MaxCellSizeProperty, value);
+    }
+
+    /// <summary>When false, empty/blocked cells are left transparent for overlays.</summary>
+    public bool ShowBlocked
+    {
+        get => GetValue(ShowBlockedProperty);
+        set => SetValue(ShowBlockedProperty, value);
+    }
+
+    /// <summary>
+    /// When true, zero cells render as playable but still empty, while negative
+    /// cells render as blocked. Used by the play board overlay.
+    /// </summary>
+    public bool ShowEmptyCells
+    {
+        get => GetValue(ShowEmptyCellsProperty);
+        set => SetValue(ShowEmptyCellsProperty, value);
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -127,6 +156,7 @@ public sealed class GridCanvas : Control
         var blockedBrush = new SolidColorBrush(dark ? Color.Parse("#1B2130") : Color.Parse("#EDF1F6"));
         var gridPen = new Pen(new SolidColorBrush(dark ? Color.Parse("#334156") : Color.Parse("#CBD5E1")), 1);
         var blockedPen = new Pen(new SolidColorBrush(dark ? Color.Parse("#2B3446") : Color.Parse("#DCE4EE")), 1);
+        var emptyBrush = new SolidColorBrush(dark ? Color.Parse("#161C27") : Color.Parse("#FBFCFE"));
 
         for (var row = 0; row < data.Rows; row++)
         {
@@ -140,8 +170,19 @@ public sealed class GridCanvas : Control
                     cell,
                     cell);
 
+                if (value == 0 && ShowEmptyCells)
+                {
+                    context.DrawRectangle(emptyBrush, gridPen, rect);
+                    continue;
+                }
+
                 if (value <= 0)
                 {
+                    if (!ShowBlocked)
+                    {
+                        continue;
+                    }
+
                     context.DrawRectangle(blockedBrush, blockedPen, rect);
                     if (IsEditable && cell >= 10)
                     {

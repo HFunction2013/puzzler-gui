@@ -30,14 +30,18 @@ solver, and flip through every distinct tiling without touching a terminal.
   canvas with a colour and number per placement, next to a placement list with
   rotation and flip information. First / previous / next / last navigation with
   Home / End and ← / → keys, plus JSON export of the full solver report.
-- **Play mode** — start from a solved puzzle, drag remaining pieces onto the
-  board, move pieces between the board and tray, rotate or flip the selected
-  piece, and undo or redo moves. A hint first tries to clear the smallest set
-  of wrongly placed pieces; if nothing needs removal it shows the next hidden
-  target placement at reduced opacity. The status bar tracks elapsed time and
-  hint count. A random connected-partition generator creates a fresh puzzle
-  for the current board, choosing between strictly equal, as-even-as-possible
-  and mixed piece sizes; the last choice is remembered in the settings file.
+- **Play mode** — the Play tab is the mode: selecting it solves the current
+  puzzle and starts a timer that ticks every 0.1 s. Drag pieces straight from
+  the piece list onto the board, where each entry shows the remaining copies;
+  click a placed piece to send it back, rotate or flip the selected piece
+  before or after placing it, and undo or redo with the shared Edit commands
+  (the editor and the play board keep separate histories). A hint first tries
+  to clear the smallest set of wrongly placed pieces; if nothing needs removal
+  it shows the next hidden target placement at reduced opacity. A random
+  connected-partition generator creates a fresh puzzle for the current board,
+  choosing between strictly equal, as-even-as-possible and mixed piece sizes,
+  and merges shapes that are identical, rotated or mirrored under the puzzle's
+  rules into one piece type.
 - **Desktop conveniences** — open files by drag and drop or from the command
   line, recent files, Ctrl+N/O/S and Ctrl+Shift+S shortcuts, F5 to solve, Esc to
   cancel, an unsaved-changes prompt for window close and platform logout or

@@ -60,14 +60,6 @@ public sealed partial class MainWindow : Window
             playBoardHost.AddHandler(DragDrop.DropEvent, OnPlayBoardDrop);
         }
 
-        var playTrayPanel = this.FindControl<Border>("PlayTrayPanel");
-        if (playTrayPanel is not null)
-        {
-            DragDrop.SetAllowDrop(playTrayPanel, true);
-            playTrayPanel.AddHandler(DragDrop.DragOverEvent, OnPlayTrayDragOver);
-            playTrayPanel.AddHandler(DragDrop.DropEvent, OnPlayTrayDrop);
-        }
-
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent, OnDrop);
@@ -602,19 +594,26 @@ public sealed partial class MainWindow : Window
 
     // ---------------------------------------------------------------- play drag
 
-    private void OnPlayTrayItemPressed(object? sender, PointerPressedEventArgs e)
+    private void OnPieceItemPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is not Control { DataContext: PlayTrayItem item })
+        if (!ViewModel.IsPlayMode)
         {
             return;
         }
 
-        BeginPlayDrag(e, item.PieceTypeId, null);
+        if (sender is not Control { DataContext: PieceModel piece })
+        {
+            return;
+        }
+
+        ViewModel.SelectedPlayPlacement = null;
+        ViewModel.SelectedPiece = piece;
+        BeginPlayDrag(e, piece.Id, null);
     }
 
-    private void OnPlayTrayItemMoved(object? sender, PointerEventArgs e) => TryStartPlayDrag(e);
+    private void OnPieceItemMoved(object? sender, PointerEventArgs e) => TryStartPlayDrag(e);
 
-    private void OnPlayTrayItemReleased(object? sender, PointerReleasedEventArgs e) => ResetPlayDrag();
+    private void OnPieceItemReleased(object? sender, PointerReleasedEventArgs e) => ResetPlayDrag();
 
     private void OnPlayBoardPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -769,7 +768,13 @@ public sealed partial class MainWindow : Window
 
         if (trayId is not null)
         {
-            ViewModel.PreviewTrayPlacement(trayId, cell.Value.Row, cell.Value.Column, 0, false);
+            var orientation = ViewModel.GetPendingOrientation(trayId);
+            ViewModel.PreviewTrayPlacement(
+                trayId,
+                cell.Value.Row,
+                cell.Value.Column,
+                orientation.Rotation,
+                orientation.Flipped);
             return ViewModel.PlayPreviewSurface is null ? DragDropEffects.None : DragDropEffects.Copy;
         }
 
@@ -805,7 +810,13 @@ public sealed partial class MainWindow : Window
 
         if (cell is not null && trayId is not null)
         {
-            var placed = ViewModel.PlaceFromTray(trayId, cell.Value.Row, cell.Value.Column, 0, false);
+            var orientation = ViewModel.GetPendingOrientation(trayId);
+            var placed = ViewModel.PlaceFromTray(
+                trayId,
+                cell.Value.Row,
+                cell.Value.Column,
+                orientation.Rotation,
+                orientation.Flipped);
             effects = placed is null ? DragDropEffects.None : DragDropEffects.Copy;
         }
         else if (cell is not null && placementId is not null)
@@ -824,26 +835,6 @@ public sealed partial class MainWindow : Window
 
         ResetPlayDrag();
         e.DragEffects = effects;
-        e.Handled = true;
-    }
-
-    private void OnPlayTrayDragOver(object? sender, DragEventArgs e)
-    {
-        ViewModel.ClearPlayPreview();
-        e.DragEffects = ReadPlayPlacementId(e) is null ? DragDropEffects.None : DragDropEffects.Move;
-        e.Handled = true;
-    }
-
-    private void OnPlayTrayDrop(object? sender, DragEventArgs e)
-    {
-        var placementId = ReadPlayPlacementId(e);
-        if (placementId is not null)
-        {
-            ViewModel.ReturnToTray(placementId);
-            e.DragEffects = DragDropEffects.Move;
-        }
-
-        ResetPlayDrag();
         e.Handled = true;
     }
 

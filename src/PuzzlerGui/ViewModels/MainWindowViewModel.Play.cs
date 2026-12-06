@@ -991,8 +991,7 @@ public partial class MainWindowViewModel
         {
             for (var col = 0; col < width; col++)
             {
-                var playable = row < board.Height && col < board.Width
-                               && board.Cells[row * board.Width + col] > 0;
+                var playable = row < board.Height && col < board.Width && board.IsPlayable(row, col);
                 cells[row * width + col] = playable ? 0 : -1;
             }
         }

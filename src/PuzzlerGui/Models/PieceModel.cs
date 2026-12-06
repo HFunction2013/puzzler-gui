@@ -63,7 +63,7 @@ public sealed partial class PieceModel : ObservableObject
 
     public int Area => _shape.Area;
 
-    public GridData Surface => _playSurface ?? _shape.BuildSurface(Palette.All, ColorIndex, 0);
+    public GridData Surface => PlaySurface ?? _shape.BuildSurface(Palette.All, ColorIndex, 0);
 
     public Avalonia.Media.IBrush Brush => new Avalonia.Media.SolidColorBrush(Palette.ColorFor(ColorIndex));
 

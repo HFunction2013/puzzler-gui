@@ -68,7 +68,7 @@ public sealed class PlayModeTests : IDisposable
         Assert.Equal(16, targets.Sum());
         Assert.Equal(3, targets.Count);
         Assert.True(targets.Max() - targets.Min() <= 1);
-        Assert.Equal(2, targets.Count(target => target == 6));
+        Assert.Equal(1, targets.Count(target => target == 6));
     }
 
     [Fact]
@@ -77,10 +77,46 @@ public sealed class PlayModeTests : IDisposable
         Assert.Null(MainWindowViewModel.BuildSizeTargets(10, 2, "bogus"));
     }
 
+    [Fact]
+    public void PartitionBoard_Even_HonoursTargetSizes()
+    {
+        var board = BoardModel.Rectangle(4, 4);
+
+        var targets = MainWindowViewModel.BuildSizeTargets(16, 3, RandomPieceSizingModes.Even)!;
+        Assert.Equal(new[] { 1, 5, 5, 5 }, targets.OrderBy(size => size));
+
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            var groups = MainWindowViewModel.PartitionBoard(board, 3, RandomPieceSizingModes.Even);
+            Assert.Equal(
+                targets.OrderBy(size => size),
+                groups.Select(group => group.Count).OrderBy(size => size));
+        }
+    }
+
+    [Fact]
+    public void PartitionBoard_Balanced_HonoursTargetSizes()
+    {
+        var board = BoardModel.Rectangle(6, 6);
+        var targets = MainWindowViewModel.BuildSizeTargets(36, 5, RandomPieceSizingModes.Balanced)!;
+        Assert.Equal(new[] { 7, 7, 7, 7, 8 }, targets.OrderBy(size => size));
+
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            var groups = MainWindowViewModel.PartitionBoard(board, 5, RandomPieceSizingModes.Balanced);
+            Assert.Equal(
+                targets.OrderBy(size => size),
+                groups.Select(group => group.Count).OrderBy(size => size));
+            Assert.All(groups, group => Assert.True(ShapeModel.FromCells(group).IsConnected()));
+        }
+    }
+
     [Theory]
     [InlineData(RandomPieceSizingModes.Even, 4)]
     [InlineData(RandomPieceSizingModes.Balanced, 4)]
     [InlineData(RandomPieceSizingModes.Uneven, 4)]
+    [InlineData(RandomPieceSizingModes.Even, 7)]
+    [InlineData(RandomPieceSizingModes.Balanced, 7)]
     public void PartitionBoard_AlwaysCoversBoardWithConnectedPieces(string sizing, int groupCount)
     {
         var board = BoardModel.Rectangle(4, 4);
@@ -92,17 +128,6 @@ public sealed class PlayModeTests : IDisposable
             Assert.Equal(16, covered.Count);
             Assert.Equal(16, covered.Distinct().Count());
             Assert.All(groups, group => Assert.True(ShapeModel.FromCells(group).IsConnected()));
-
-            if (sizing == RandomPieceSizingModes.Even)
-            {
-                Assert.Equal(4, groups.Count);
-                Assert.All(groups, group => Assert.Equal(4, group.Count));
-            }
-            else if (sizing == RandomPieceSizingModes.Balanced)
-            {
-                Assert.Equal(4, groups.Count);
-                Assert.Equal(4, groups.Max(group => group.Count));
-            }
         }
     }
 
